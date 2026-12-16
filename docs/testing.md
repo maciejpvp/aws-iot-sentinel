@@ -1,0 +1,84 @@
+# Testowanie lokalne i na AWS
+
+[Zasady implementacji](engineering.md) · [Terraform](terraform.md) · [Eksperyment](demo.md)
+
+## Powtarzalny start z czystego repozytorium
+
+To kontrakt przyszłych poleceń. W fazie dokumentacji nie ma jeszcze Makefile ani wykonywalnych testów.
+
+| Planowany cel | Wymagania | Sprawdzany wynik |
+|---|---|---|
+| `make bootstrap` | Dostęp do rejestrów przy pierwszym pobraniu | Wersje Go, Terraform, dostawców i obrazów zgodne z repozytorium |
+| `make test` | Go, bez Dockera i konta AWS | Jednostki, komponenty i kontrakty na małych danych |
+| `make replay` | Go i opis wejścia testowego | Uruchomienie wybranego etapu, raport i pliki w osobnym katalogu tymczasowym |
+| `make test-local` | Go i kontener Trino | Pełny przepływ lokalny od Raw po eksport, bez emulatorów usług AWS |
+| `make test-emulator` | Go i przypięta wersja AWS Emulator, bez konta AWS | Opcjonalna integracja adaptera S3 przez AWS SDK for Go v2 |
+| `make test-infra` | Terraform i zainstalowani dostawcy | Formatowanie, walidacja i testy planu na atrapach |
+| `make test-aws` | Jawny wybór sandboxu, regionu i krótkotrwałej roli | Integracje usług na AWS, porównanie rezultatów i sprzątanie |
+
+Przypinamy toolchain Go, wersję CLI Terraform, zależności go.sum, wersje dostawców i digest obrazu Trino. Do obrazu workera dołączamy bazę stref czasowych potrzebną America/New_York. Czas systemowy testów jest stały lub wstrzyknięty. Próbki mają ziarno, oczekiwane wyniki i wersję schematu. Po pobraniu zależności zwykłe testy muszą przechodzić bez sieci zewnętrznej, konta AWS, ustawionego profilu i dostępu do metadanych instancji. Trino działa na sieci lokalnej testu.
+
+## Siedem poziomów testów
+
+| Poziom | Co uruchamiamy | Przykład awarii do wychwycenia |
+|---|---|---|
+| Jednostkowe | Funkcje Go i testy tabelaryczne bez I/O | Granica UTC, zmiana czasu, puste okno, odległość na granicy progu postoju |
+| Komponentowe | Pojedynczy przypadek użycia, pliki tymczasowe, kontrolowana awaria czytnika lub zapisu | Anulowanie w połowie pliku, brak manifestu sukcesu po błędzie, niezmienny wynik po ponowieniu |
+| Kontraktowe | Schematy oraz przykłady wejść i wyjść czytane przez prawdziwe dekodery | Sekundy zamiast ms, pole null, brak końcowego LF, inny typ logiczny Parquet, niezgodna wersja manifestu |
+| Integracja lokalna | Ten sam worker Go, prawdziwy Parquet, Trino i wspólne SELECT | Niezgodne klucze między wizytami a dowodami, błędna partycja albo użycie przyszłych danych |
+| AWS Emulator (opcjonalnie) | Produkcyjny adapter S3 z lokalnym endpointem SDK | Błędny klucz obiektu, obsługa braku obiektu, niepoprawny zapis lub odczyt Parquet |
+| Infrastruktura | Terraform validate oraz terraform test z planem i atrapami | Niewłaściwa rola, prefiks, zależność między modułami lub dodatkowa transformacja Firehose |
+| Integracja AWS | Wydzielony stos Terraform w sandboxie i rzeczywiste usługi | Odrzucony zapis S3, różnica silnika SQL, utracony separator albo niedostępny obraz ECR |
+
+## AWS Emulator
+
+Pierwszym zakresem jest adapter S3. Planowany cel `make test-emulator` uruchamia się osobno, również na żądanie w CI. Nie dodajemy zależności do `make bootstrap`, `make test`, `make test-local` ani `make test-infra`.
+
+1. Uruchom odizolowaną instancję [AWS Emulator](https://github.com/aws/aws-emulator) w wersji przypiętej dla tego profilu. Sprawdź gotowość z limitem czasu. Użyj wyłącznie testowych poświadczeń i lokalnego endpointu S3. Błędna konfiguracja albo niedostępność emulatora kończy ten test błędem bez próby połączenia z AWS.
+2. Utwórz tymczasowy bucket. Załaduj manifest i te same dane b29a z powtórzeniem co w teście plikowym. Wykonaj etap clean z produkcyjnym adapterem S3. Odczytaj przez SDK wynikowy Parquet i raport. Oczekuj czterech rekordów Raw, trzech w Clean i jednego duplikatu.
+3. Uruchom wspólne asercje dla wariantu plikowego i S3. Sprawdź zgodność rekordów, kluczy partycji i liczników. Osobno sprawdź brak obiektu wejściowego i brak publikacji po błędzie. Po teście zatrzymaj instancję także w przypadku awarii.
+4. Przed aktualizacją wersji lub rozszerzeniem zakresu sprawdź potrzebne operacje w [raportach zgodności wydań](https://github.com/aws/aws-emulator/releases) i porównaj mały przypadek z sandboxem AWS. Rozbieżność emulatora opisz w teście. Nie dodawaj obejść w kodzie produkcyjnym.
+
+[Ograniczenia AWS Emulator](https://docs.aws.amazon.com/emulator/latest/userguide/what-is-service.html) wykluczają traktowanie tego testu jako potwierdzenia polityk IAM lub wydajności. Testy SQL pozostają w Trino i Athenie, testy planów Terraform korzystają z atrap dostawców.
+
+## Próbki i symulacja zdarzeń
+
+W `testdata/` przechowujemy małe syntetyczne dane. Każdy przypadek ma wejście, oczekiwany status i sprawdzalne wartości. Do repozytorium nie trafia 84-dniowy eksport.
+
+| Przykład | Granica i kontrakt | Oczekiwanie |
+|---|---|---|
+| mqtt-position | Temat oraz osobno bajty komunikatu z [pipeline](pipeline.md) | Pięć pól telemetrii bez technicznych identyfikatorów uruchomienia |
+| firehose-object | Gotowy obiekt NDJSON po buforowaniu, kilka rekordów, jeden LF na rekord | Ten sam parser co dla S3. Brak sztucznej koperty zdarzenia Lambda |
+| release-input | [Wejście Step Functions](publication.md), lista obiektów i ich skróty | Spójne run_id, release_id, attempt_id i odwołania do artefaktów |
+| batch-job | Zapisane polecenie kontenera i deskryptor [zadania](processing.md) | Lokalny proces przyjmuje te same argumenty i odczytuje identyczny opis |
+| service-errors | Zanonimizowane odpowiedzi SDK lub testowy serwer HTTP | Przejściowe ograniczenie, trwała odmowa, brak klucza i poprawne zakończenie kontekstu |
+
+Nie tworzymy fikcyjnej integracji S3 → Lambda. Po wdrożeniu w sandboxie porównujemy przykłady z rzeczywistymi, oczyszczonymi rezultatami reguły i uruchomień. Zmiana kontraktu aktualizuje producenta, konsumenta i próbki zgodności w tej samej zmianie.
+
+## Jeden scenariusz regresji od Raw do publikacji
+
+1. Mały zestaw zawiera dwie doby wokół północy, dwa telefony, wizytę, przejazd, współobecność, opóźniony obiekt i powtórzenie. Osobny dłuższy zestaw obejmuje wystarczająco dużo przejść do prognozy. Wariant konfliktowy ma zakończyć się przed publikacją.
+2. Uruchom clean na plikach. Odczytaj rzeczywisty Parquet i sprawdź typy, event_date, raport oraz zachowanie najwcześniejszej dostępności. Wariant b29a z powtórzeniem ma cztery wiersze wejściowe i trzy wyjściowe.
+3. Uruchom features na wyniku. Sprawdź pojedynczą wizytę przez północ, przerwę ponad 180 s oraz parę pochodzącą z dwóch fragmentów. Zmień kolejność plików i powtórz.
+4. Wstaw rekordy odczytane z Parquet do lokalnych relacji testowych Trino. Uruchom właściwe SELECT i porównaj z ręcznie opisanymi oczekiwaniami. Zmiana przyszłego celu nie może zmienić wcześniejszej prognozy.
+5. Przekaż wyniki SQL do publish. Zweryfikuj wszystkie odwołania manifestu i brak danych truth. Wstrzyknij błąd przed zatwierdzeniem i potwierdź zachowanie poprzedniego wydania.
+6. Powtórz ten sam zestaw na AWS. Porównuj posortowane rekordy po kluczach, liczności, typy, null, wyniki rankingów i czasy. Dla liczb zmiennoprzecinkowych określ tolerancję w kontrakcie pola. Pomijaj losowe nazwy plików i metadane fizyczne Parquet. Różnice wymagają wyjaśnienia przed promocją.
+
+## Jakich zachowań lokalny wynik nie potwierdza
+
+| Wymagany test w AWS | Co potwierdzamy |
+|---|---|
+| IoT Core → Firehose → S3 | Uwierzytelnienie urządzeń, izolacja tematów, działanie reguły i ścieżki błędu, separator, buforowanie, rzeczywiste prefiksy oraz kompletność po dostawie |
+| IAM, S3 i szyfrowanie | Efektywne uprawnienia ról, odrzucenie odczytu truth przez worker, odrzucenie zapisu poza prefiksem, warunkowa publikacja przy wyścigu dwóch prób |
+| Glue Data Catalog i Athena | Rejestracja i wybór partycji, rozpoznanie typów Parquet, strefy czasowe, CTAS, wspólne SELECT oraz liczba skanowanych bajtów |
+| AWS Batch na Fargate | Pobranie obrazu z ECR, dostęp z sieci do S3 i logów, rola zadania, kod wyjścia, przerwanie i zużycie pamięci oraz dysku |
+| Step Functions Standard | Przepływ parametrów, oczekiwanie na zadania, Retry/Catch, timeout, bezpieczne ponowienie i brak przedwczesnej publikacji |
+| Cały stos | Limity, opóźnienia, koszt, alarmy i sprzątanie po nieudanym uruchomieniu |
+
+Wynik testu z AWS Emulator nie zwalnia z powyższych kontroli w sandboxie.
+
+## CI i promocja
+
+- **Każdy PR** przechodzi kontrolę formatowania, go vet, testy Go, kontrakty, integrację lokalną i testy Terraform bez poświadczeń. Testy współbieżności Go uruchamiamy także z wykrywaniem wyścigów na wspieranej platformie.
+- **Przed promocją wydania** jawny workflow sprawdza konto i region sandboxu względem dozwolonej listy, wdraża izolowany stos z zatwierdzonego planu i wykonuje mały zestaw AWS. Konto produkcyjne nie jest celem testów. Oddzielny test MQTT jest wymagany dla zmian wejścia i przed pierwszym pełnym wydaniem.
+- **Po teście** zachowujemy raport i koszt, usuwamy wyłącznie zasoby danego uruchomienia, także po awarii. Oznaczenia właściciela i czasu wygaśnięcia pozwalają wykryć pozostałości. Pełne przebiegi 7 i 84 dni uruchamiamy oddzielnie od testów PR.

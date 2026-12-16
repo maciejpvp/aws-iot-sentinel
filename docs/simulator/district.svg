@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="590" viewBox="0 0 1040 590" role="img" aria-labelledby="title desc">
+<title id="title">Dzielnica testowa, układ funkcjonalny</title>
+<desc id="desc">Rzeka oddziela centrum od zakładów. Północny most prowadzi tramwaj i drogę, centralna kładka służy pieszym oraz rowerom, południowy most łączy drogi.</desc>
+<defs>
+<pattern id="blocks" width="75" height="61" patternUnits="userSpaceOnUse"><rect width="75" height="61" fill="#e1e6e5"/><path d="M0 0H75M0 0V61" stroke="#fff" stroke-width="9"/><rect x="11" y="12" width="25" height="36" rx="3" fill="#ccd6d7"/><rect x="42" y="12" width="21" height="36" rx="3" fill="#ccd6d7"/></pattern>
+<g id="stop"><circle r="6" fill="white" stroke="#1b3744" stroke-width="3"/></g>
+<style>text{font-family:Arial,sans-serif;font-size:17px;fill:#173744}.label{font-size:19px;font-weight:bold;paint-order:stroke;stroke:white;stroke-width:6px;stroke-linejoin:round}.line{fill:none;stroke-width:7;stroke-linejoin:round;stroke-linecap:round}</style>
+</defs>
+<rect width="1040" height="590" fill="#f7faf9" rx="18"/>
+<text x="36" y="42" style="font-size:23px;font-weight:bold">Układ dzielnicy</text><text x="1002" y="41" text-anchor="end">Schemat funkcjonalny · bez skali</text>
+<rect x="34" y="68" width="970" height="416" rx="12" fill="url(#blocks)"/>
+<path d="M34 363H281L355 484H45Q34 484 34 473Z" fill="#b5dab7"/>
+<path d="M670 68C662 194 747 223 706 321S651 418 684 484" stroke="#8acbe0" stroke-width="63" fill="none"/>
+<g fill="none" stroke="#fff" stroke-width="19"><path d="M34 159H1004M350 421H1004M189 159V320H470V484M470 68V159M845 159V421"/></g>
+<path d="M594 271H837" stroke="#fff" stroke-width="15"/>
+<path d="M594 271H837" stroke="#4d7952" stroke-width="4" stroke-dasharray="9 6"/>
+<path d="M77 159H950" class="line" stroke="#007971"/>
+<path d="M189 320H470V92" class="line" stroke="#b14630"/>
+<use href="#stop" x="77" y="159"/><use href="#stop" x="189" y="159"/><use href="#stop" x="344" y="159"/><use href="#stop" x="470" y="159"/><use href="#stop" x="587" y="159"/><use href="#stop" x="845" y="159"/><use href="#stop" x="950" y="159"/>
+<use href="#stop" x="189" y="320"/><use href="#stop" x="342" y="320"/><use href="#stop" x="470" y="320"/><use href="#stop" x="470" y="248"/><use href="#stop" x="470" y="92"/>
+<g class="label"><text x="73" y="124">Osiedla</text><text x="79" y="288">Szkoła</text><text x="325" y="205">Centrum</text><text x="489" y="130">Przesiadka</text><text x="801" y="120">Zakład zmianowy</text><text x="789" y="234">Biura</text><text x="647" y="301">Kładka</text><text x="109" y="428">Park</text><text x="374" y="390">Market</text><text x="776" y="393">Most południowy</text></g>
+<path d="M46 538H92" class="line" stroke="#007971"/><text x="105" y="544">Tramwaj T1</text>
+<path d="M280 538H326" class="line" stroke="#b14630"/><text x="340" y="544">Tramwaj T2</text>
+<use href="#stop" x="520" y="538"/><text x="538" y="544">Przystanek</text>
+<path d="M710 538H756" stroke="#4d7952" stroke-width="4" stroke-dasharray="9 6"/><text x="768" y="544">Piesi i rowery</text>
+</svg>

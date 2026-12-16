@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1180" height="535" viewBox="0 0 1180 535" role="img" aria-labelledby="title desc">
+<title id="title">AWS · analiza zachowań i predykcja</title>
+<desc id="desc">Telefony przez IoT Core i Firehose albo gotowe dane testowe trafiają do S3 Raw. Wspólna analiza Go w AWS Batch i SQL w Athenie publikuje wyniki na mapie OpenStreetMap.</desc>
+<style>text{font-family:Arial,sans-serif;font-size:16px;fill:#183344;text-anchor:middle}.h{font-size:20px;font-weight:bold}.tag{font-weight:bold;letter-spacing:1.6px;font-size:14px;fill:#14635f}</style>
+<rect width="1180" height="535" rx="20" fill="#f3f8f8"/>
+<text x="332" y="40" class="tag">DOCELOWE WEJŚCIE TELEFONÓW</text>
+<text x="1018" y="40" class="tag">DEMO I TESTY</text>
+<text x="586" y="222" class="h">Step Functions Standard  ·  jedno wykonanie na wydanie</text>
+<text x="588" y="252">Glue Data Catalog  ·  schematy i partycje S3</text><g transform="translate(112 64)"><rect x="-87" width="174" height="82" rx="11" fill="white" stroke="#9dbdc3"/><text class="h" y="34">Telefon</text><text y="60">MQTT · GPS</text></g>
+<g transform="translate(326 64)"><rect x="-92" width="184" height="82" rx="11" fill="white" stroke="#9dbdc3"/><text class="h" y="34">AWS IoT Core</text><text y="60">reguła i separator LF</text></g>
+<g transform="translate(547 64)"><rect x="-91" width="182" height="82" rx="11" fill="white" stroke="#9dbdc3"/><text class="h" y="34">Firehose</text><text y="60">buforowanie</text></g>
+<g transform="translate(767 64)"><rect x="-90" width="180" height="82" rx="11" fill="#d4f1ed" stroke="#14635f"/><text class="h" y="34">S3 Raw</text><text y="60">NDJSON</text></g>
+<g transform="translate(1018 64)"><rect x="-122" width="244" height="82" rx="11" fill="#d4f1ed" stroke="#14635f"/><text class="h" y="34">Dane testowe</text><text y="60">gotowe obiekty Raw</text></g>
+<g transform="translate(767 300)"><rect x="-92" width="184" height="82" rx="11" fill="white" stroke="#9dbdc3"/><text class="h" y="34">Go · AWS Batch</text><text y="60">Clean · Parquet</text></g>
+<g transform="translate(537 300)"><rect x="-98" width="196" height="82" rx="11" fill="white" stroke="#9dbdc3"/><text class="h" y="34">Go · AWS Batch</text><text y="60">wizyty i ruch par</text></g>
+<g transform="translate(294 300)"><rect x="-106" width="212" height="82" rx="11" fill="white" stroke="#9dbdc3"/><text class="h" y="34">Athena</text><text y="60">profile i prognozy</text></g>
+<g transform="translate(294 432)"><rect x="-106" width="212" height="82" rx="11" fill="#d4f1ed" stroke="#14635f"/><text class="h" y="34">S3 Published</text><text y="60">eksport Go</text></g>
+<g transform="translate(537 432)"><rect x="-98" width="196" height="82" rx="11" fill="#d4f1ed" stroke="#14635f"/><text class="h" y="34">Dashboard 2D</text><text y="60">ruch i zachowania</text></g>
+<g transform="translate(767 432)"><rect x="-92" width="184" height="82" rx="11" fill="white" stroke="#9dbdc3"/><text class="h" y="34">OpenStreetMap</text><text y="60">podkład uliczny</text></g>
+<g transform="translate(1018 300)"><rect x="-122" width="244" height="82" rx="11" fill="white" stroke="#9dbdc3"/><text class="h" y="34">Go · walidacja</text><text y="60">liczności i duplikaty</text></g>
+<g transform="translate(1018 432)"><rect x="-122" width="244" height="82" rx="11" fill="white" stroke="#9dbdc3"/><text class="h" y="34">Test chronologiczny</text><text y="60">trafność i pokrycie</text></g>
+<path d="M199 105H229m-8 -7l8 7 -8 7" fill="none" stroke="#14635f" stroke-width="2.5"/>
+<path d="M418 105H451m-8 -7l8 7 -8 7" fill="none" stroke="#14635f" stroke-width="2.5"/>
+<path d="M638 105H672m-8 -7l8 7 -8 7" fill="none" stroke="#14635f" stroke-width="2.5"/>
+<path d="M896 105H862m8 -7l-8 7 8 7" fill="none" stroke="#14635f" stroke-width="2.5"/>
+<path d="M767 146V174H1018V295m-7 -8l7 8 7 -8" fill="none" stroke="#14635f" stroke-width="2.5"/>
+<path d="M896 341H864m8 -7l-8 7 8 7" fill="none" stroke="#14635f" stroke-width="2.5"/>
+<path d="M675 341H640m8 -7l-8 7 8 7" fill="none" stroke="#14635f" stroke-width="2.5"/>
+<path d="M439 341H405m8 -7l-8 7 8 7" fill="none" stroke="#14635f" stroke-width="2.5"/>
+<path d="M294 382V427m-7 -8l7 8 7 -8" fill="none" stroke="#14635f" stroke-width="2.5"/>
+<path d="M400 473H434m-8 -7l8 7 -8 7" fill="none" stroke="#14635f" stroke-width="2.5"/>
+<path d="M675 473H640m8 -7l-8 7 8 7" fill="none" stroke="#14635f" stroke-width="2.5"/>
+<path d="M400 363H418V406H1018V427m-7 -8l7 8 7 -8" fill="none" stroke="#14635f" stroke-width="2.5"/>
+</svg>
