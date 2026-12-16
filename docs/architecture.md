@@ -2,6 +2,10 @@
 
 [Projekt](../README.md) · [Kontrakt](data.md) · [Przykłady](pipeline.md)
 
+## Środowisko AWS
+
+Na tym etapie istnieje tylko konfiguracja `dev`. Każdy wdrażany moduł musi przejść [test pełnego usunięcia](terraform.md#usuwanie-dev). [Roadmapa](roadmap.md) określa, kiedy wdrażamy kolejne usługi.
+
 ## Architektura wykonania
 
 **Go + Terraform.** Jeden obraz workera obsługuje etapy clean, features i publish. Na laptopie korzysta z plików, w [AWS Batch na Fargate](https://docs.aws.amazon.com/batch/latest/userguide/fargate.html) z S3. Wspólny kod wykonuje walidację i obliczenia sekwencyjne. SQL wykorzystuje katalog Glue oraz Athenę. [Granice kodu](engineering.md), [testy](testing.md) i [moduły Terraform](terraform.md) stanowią część specyfikacji MVP.

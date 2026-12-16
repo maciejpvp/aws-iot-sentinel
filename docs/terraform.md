@@ -2,7 +2,7 @@
 
 [Architektura](architecture.md) · [Implementacja](engineering.md) · [Testy](testing.md)
 
-Terraform jest jedynym źródłem definicji infrastruktury AWS. Jeden zestaw modułów składa się w środowiska sandbox i prod. Różnice obejmują wartości wejściowe, uprawnienia, retencję i limity. Lokalne pliki testowe nie wymagają tworzenia osobnego stosu Terraform.
+Terraform jest jedynym źródłem definicji infrastruktury AWS. Na razie tworzymy wyłącznie środowisko dev. Nie zakładamy drugiego stosu ani konfiguracji produkcyjnej. Lokalne pliki testowe nie wymagają tworzenia osobnego stosu Terraform.
 
 ## Moduły według odpowiedzialności
 
@@ -13,11 +13,11 @@ Terraform jest jedynym źródłem definicji infrastruktury AWS. Jeden zestaw mod
 | workflow | Step Functions Standard, role wywołań, integracje Athena i Batch, alarmy | ARN maszyny, powiązania z właściwą kolejką, obsługa błędów i zakończenie bez publikacji po awarii |
 | ingestion | Reguła IoT Core, uprawnienia urządzeń, Firehose, prefiks Raw i miejsce błędów | Temat, separator LF tylko w regule, bufor, brak konwersji, ograniczenie celu do Raw |
 
-Zaczynamy od najmniejszego stosu umożliwiającego odczyt danych Clean. Przy pierwszym wdrożeniu zakładamy repozytorium ECR przed rejestracją zadania, publikujemy obraz i podajemy jego digest jako wejście definicji zadania. Można wykorzystać istniejące repozytorium organizacji. Moduł wejścia MQTT można dołączyć po teście z gotowego jeziora. Nie tworzymy modułu dla każdej pojedynczej roli ani dla każdego bucketu. Konfiguracja urządzeń nie umieszcza prywatnych kluczy w stanie Terraform.
+Zaczynamy od najmniejszego stosu umożliwiającego odczyt danych Clean. Przy pierwszym wdrożeniu zakładamy repozytorium ECR przed rejestracją zadania, publikujemy obraz i podajemy jego digest jako wejście definicji zadania. Dla dev używamy osobnego repozytorium ECR należącego do stosu. Moduł wejścia MQTT można dołączyć po teście z gotowego jeziora. Nie tworzymy modułu dla każdej pojedynczej roli ani dla każdego bucketu. Konfiguracja urządzeń nie umieszcza prywatnych kluczy w stanie Terraform.
 
 ## Reguły projektowania
 
-- Root w `infra/envs/sandbox` lub `infra/envs/prod` konfiguruje provider, backend i połączenia modułów. Konta, role i klucze stanu są rozdzielone. Backend z szyfrowaniem i blokadą stanu przygotować osobno przed pierwszym prawdziwym planem.
+- Jedyny root aplikacji to `infra/envs/dev`. Konfiguruje dostawcę, backend i moduły. Każdy równoległy stos ma własny identyfikator i klucz stanu.
 - Przypiąć Terraform z obsługą mock_provider, co najmniej 1.7, określić ograniczenia dostawców i wersje modułów zewnętrznych. Commitować pliki .terraform.lock.hcl dla rootów. Nie przechowywać w repozytorium stanu, planów z danymi środowiska ani poświadczeń.
 - Moduły przyjmują jawne identyfikatory, nazwy, limity i prefiksy. Dane środowiskowe, np. identyfikatory podsieci, rozstrzyga root. Unikać odczytów aktywnego konta w środku modułu, kiedy wynik można przekazać jako wejście.
 - Walidować typy, wartości dodatnie, zakresy, rozłączne prefiksy i dozwolone środowiska. Definicje Glue i schematy testów mają korzystać z tej samej wersjonowanej specyfikacji kolumn. Terraform nie powiela SQL ani logiki walidacji pomiarów.
@@ -31,6 +31,37 @@ Kolejność dla przyszłego celu `make test-infra` po utworzeniu modułów.
 2. Dla każdego roota i testowanego modułu wykonaj `terraform init -backend=false -input=false`, następnie [terraform validate](https://developer.hashicorp.com/terraform/cli/commands/validate). Inicjalizacja może pobierać moduły i dostawców, lecz nie wymaga skonfigurowania zdalnego stanu.
 3. W dedykowanych zestawach modułów i ich połączeń wykonaj `terraform test` wyłącznie z [mock_provider](https://developer.hashicorp.com/terraform/language/tests/mocking) dla wszystkich użytych konfiguracji AWS i jawnym `command = plan` w każdym bloku run. Podstaw deterministyczne ARN i odczyty źródeł danych. Zestaw lokalny nie może zawierać operacji apply, rzeczywistych klientów ani odczytów aktywnego backendu.
 4. Asercje pozytywne sprawdzają zasoby, wynikowe polityki i przepływ wyjść. Negatywne obejmują kolizję prefiksów, błędne limity i brak wymaganego obrazu. Osobno sprawdzić, że minimalny stos działa bez modułu ingestion.
-5. W sandboxie wykonać plan z prawdziwym dostawcą, zweryfikować zmiany i zastosować ten sam zatwierdzony plan. Zwykły plan z AWS może wymagać poświadczeń i odczytów API. Walidacja ani atrapy nie potwierdzają efektywnych polityk IAM, istniejącej sieci, limitów usług czy zgodności uruchomionego zadania.
+5. W dev wykonać plan z prawdziwym dostawcą, zweryfikować zmiany i zastosować ten sam zatwierdzony plan. Zwykły plan z AWS może wymagać poświadczeń i odczytów API. Walidacja ani atrapy nie potwierdzają efektywnych polityk IAM, istniejącej sieci, limitów usług czy zgodności uruchomionego zadania.
 
 Wdrożenie i testy integracyjne AWS mają osobne polecenie i workflow. Wyłączenie odświeżania stanu nie jest gwarancją pracy offline.
+
+## Usuwanie dev
+
+**Każdy własny zasób dev ma być usuwalny wraz z zawartością.** Wszędzie, gdzie dany typ zasobu obsługuje `force_destroy`, ustawiamy jawnie `force_destroy = true` od pierwszego wdrożenia. Dla pozostałych typów wybieramy właściwą opcję dostawcy albo jawny krok sprzątania. Dane testowe, artefakty i logi można bezpowrotnie usunąć. Wartości wymuszające usuwanie włączamy wyłącznie dla zasobów należących do dev.
+
+| Zasób dev | Wymagana konfiguracja lub czynność |
+|---|---|
+| [S3](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/s3_bucket) | `force_destroy = true` na każdym własnym buckecie. Uwzględnić Raw, Clean, truth, wyniki Atheny, dane robocze, publikacje, stare wersje i znaczniki usunięcia. Przerwać niedokończone przesyłania wieloczęściowe. Nie włączać blokad retencji uniemożliwiających usunięcie. |
+| [Athena workgroup](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/athena_workgroup) | `force_destroy = true`. Zatrzymać zapytania. Pliki wynikowe usuwamy razem z odpowiednim bucketem S3. |
+| [ECR](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/ecr_repository) | `force_delete = true`, również dla repozytorium zawierającego obrazy. Gdy ECR powstał w osobnym etapie wdrożenia, uwzględnić go w końcowym usuwaniu. |
+| [CloudWatch Logs](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/cloudwatch_log_group) | Tworzyć własne grupy w Terraformie, ustawić `skip_destroy = false` i krótką retencję awaryjną. Usunąć również własne alarmy i dashboardy. |
+| [Role IAM](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role) | Dla ról należących wyłącznie do stosu ustawić `force_detach_policies = true`. Utrzymać uprawnienia potrzebne do opróżnienia zasobów do końca operacji. |
+| Batch, Step Functions, IoT Core, Firehose | Wstrzymać źródła nowych zadań i publikacji. Zakończyć wykonania i osobno sprawdzić zadania Batch. Usunąć strumienie przed bucketami docelowymi. Odłączyć i usunąć testowe certyfikaty oraz pozostałe zasoby urządzeń utworzone na potrzeby testu. |
+| Glue i sieć | Usunąć również tabele i partycje utworzone w czasie pracy. Sprawdzić własne interfejsy sieciowe, NAT Gateway, publiczne adresy IPv4 i płatne endpointy, jeśli powstały. Nie usuwać istniejącej sieci współdzielonej. |
+
+Weryfikujemy obsługiwane argumenty w przypiętej wersji dostawcy. Nie używamy `prevent_destroy` ani ochrony przed usunięciem dla zasobów tymczasowych. Zasoby bez odpowiedniej flagi muszą mieć opisaną kolejność usuwania. Jeśli usługa wymusza okres oczekiwania, raportujemy pozostałość i termin ponownej kontroli.
+
+### Granice stosu i stan
+
+Każdy stos ma dozwolone konto, region, identyfikator oraz znaczniki Project, Environment, StackId i ExpiresAt tam, gdzie są obsługiwane. Przed usuwaniem zapisujemy poza stosem listę identyfikatorów z Terraform i zasobów utworzonych przez aplikację. Nie usuwamy zasobów tylko na podstawie prefiksu nazwy. Zasoby wspólne odczytujemy jako istniejące zależności.
+
+Preferujemy istniejący szyfrowany backend z blokadą stanu. Jeżeli powstanie dedykowany backend AWS dla dev, jego zasoby należą do oddzielnego stosu bootstrap i mogą generować koszty po usunięciu aplikacji. Do pełnego zamknięcia dev najpierw niszczymy stos aplikacji, weryfikujemy AWS i przenosimy potrzebny stan poza usuwany backend. Dopiero wtedy usuwamy dedykowany bootstrap z niezależnego stanu, łącznie z wersjami plików. Nigdy nie usuwamy aktywnego ani współdzielonego backendu.
+
+### Cykl deploy → destroy
+
+1. **Przed wdrożeniem** sprawdzić konto, region i identyfikator stosu. W testach planu z atrapami sprawdzić flagi dla wszystkich instancji zasobów. Brak wymaganej flagi lub włączona ochrona przed usunięciem blokuje zmianę.
+2. **Po wdrożeniu** wykonać test z niepustym bucketem, obrazem ECR, logami i wynikiem zapytania Athena. Przed usuwaniem wyeksportować potrzebny raport poza stos.
+3. **Przed destroy** wyłączyć dopływ danych i harmonogramy, zatrzymać lub zakończyć zadania oraz sprawdzić, czy usługi nie zapisują ponownie obiektów. Usunąć zależności tworzone poza stanem Terraform w granicach danego StackId.
+4. **Usunięcie** wykonać po sprawdzeniu planu zniszczenia dla właściwego stanu dev. W CI uruchamiać sprzątanie także po nieudanym wdrożeniu lub teście. Dla przerwanego CI przewidzieć niezależną kontrolę wygasłych stosów.
+5. **Kontrola końcowa** porównać stan Terraform i odpowiedzi właściwych API AWS z zapisaną listą. Uwzględnić zasoby bez tagów i artefakty spoza stanu. Ponawiać kontrolę przez ograniczony czas dla operacji asynchronicznych. Sprawdzić również zasoby bootstrap przy pełnym zamknięciu.
+6. **Kryterium odbioru** to brak aktywnych lub płatnych pozostałości należących do usuwanego stosu. Pusty stan Terraform sam nie wystarcza. Pozostałość, brak uprawnień do kontroli lub przekroczony czas oznacza nieudane sprzątanie. Raport podaje identyfikator, region, przyczynę i następny krok. Ponowienie sprzątania musi być bezpieczne. Po pozytywnej kontroli sprawdzić ponowny deploy i destroy pod tym samym identyfikatorem.

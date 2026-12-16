@@ -14,7 +14,7 @@ To kontrakt przyszłych poleceń. W fazie dokumentacji nie ma jeszcze Makefile a
 | `make test-local` | Go i kontener Trino | Pełny przepływ lokalny od Raw po eksport, bez emulatorów usług AWS |
 | `make test-emulator` | Go i przypięta wersja AWS Emulator, bez konta AWS | Opcjonalna integracja adaptera S3 przez AWS SDK for Go v2 |
 | `make test-infra` | Terraform i zainstalowani dostawcy | Formatowanie, walidacja i testy planu na atrapach |
-| `make test-aws` | Jawny wybór sandboxu, regionu i krótkotrwałej roli | Integracje usług na AWS, porównanie rezultatów i sprzątanie |
+| `make test-aws` | Jawny wybór konta dev, regionu i krótkotrwałej roli | Integracje usług na AWS, porównanie rezultatów i sprzątanie |
 
 Przypinamy toolchain Go, wersję CLI Terraform, zależności go.sum, wersje dostawców i digest obrazu Trino. Do obrazu workera dołączamy bazę stref czasowych potrzebną America/New_York. Czas systemowy testów jest stały lub wstrzyknięty. Próbki mają ziarno, oczekiwane wyniki i wersję schematu. Po pobraniu zależności zwykłe testy muszą przechodzić bez sieci zewnętrznej, konta AWS, ustawionego profilu i dostępu do metadanych instancji. Trino działa na sieci lokalnej testu.
 
@@ -28,7 +28,7 @@ Przypinamy toolchain Go, wersję CLI Terraform, zależności go.sum, wersje dost
 | Integracja lokalna | Ten sam worker Go, prawdziwy Parquet, Trino i wspólne SELECT | Niezgodne klucze między wizytami a dowodami, błędna partycja albo użycie przyszłych danych |
 | AWS Emulator (opcjonalnie) | Produkcyjny adapter S3 z lokalnym endpointem SDK | Błędny klucz obiektu, obsługa braku obiektu, niepoprawny zapis lub odczyt Parquet |
 | Infrastruktura | Terraform validate oraz terraform test z planem i atrapami | Niewłaściwa rola, prefiks, zależność między modułami lub dodatkowa transformacja Firehose |
-| Integracja AWS | Wydzielony stos Terraform w sandboxie i rzeczywiste usługi | Odrzucony zapis S3, różnica silnika SQL, utracony separator albo niedostępny obraz ECR |
+| Integracja AWS | Wydzielony stos Terraform w środowisku dev i rzeczywiste usługi | Odrzucony zapis S3, różnica silnika SQL, utracony separator albo niedostępny obraz ECR |
 
 ## AWS Emulator
 
@@ -37,7 +37,7 @@ Pierwszym zakresem jest adapter S3. Planowany cel `make test-emulator` uruchamia
 1. Uruchom odizolowaną instancję [AWS Emulator](https://github.com/aws/aws-emulator) w wersji przypiętej dla tego profilu. Sprawdź gotowość z limitem czasu. Użyj wyłącznie testowych poświadczeń i lokalnego endpointu S3. Błędna konfiguracja albo niedostępność emulatora kończy ten test błędem bez próby połączenia z AWS.
 2. Utwórz tymczasowy bucket. Załaduj manifest i te same dane b29a z powtórzeniem co w teście plikowym. Wykonaj etap clean z produkcyjnym adapterem S3. Odczytaj przez SDK wynikowy Parquet i raport. Oczekuj czterech rekordów Raw, trzech w Clean i jednego duplikatu.
 3. Uruchom wspólne asercje dla wariantu plikowego i S3. Sprawdź zgodność rekordów, kluczy partycji i liczników. Osobno sprawdź brak obiektu wejściowego i brak publikacji po błędzie. Po teście zatrzymaj instancję także w przypadku awarii.
-4. Przed aktualizacją wersji lub rozszerzeniem zakresu sprawdź potrzebne operacje w [raportach zgodności wydań](https://github.com/aws/aws-emulator/releases) i porównaj mały przypadek z sandboxem AWS. Rozbieżność emulatora opisz w teście. Nie dodawaj obejść w kodzie produkcyjnym.
+4. Przed aktualizacją wersji lub rozszerzeniem zakresu sprawdź potrzebne operacje w [raportach zgodności wydań](https://github.com/aws/aws-emulator/releases) i porównaj mały przypadek ze środowiskiem dev. Rozbieżność emulatora opisz w teście. Nie dodawaj obejść w kodzie produkcyjnym.
 
 [Ograniczenia AWS Emulator](https://docs.aws.amazon.com/emulator/latest/userguide/what-is-service.html) wykluczają traktowanie tego testu jako potwierdzenia polityk IAM lub wydajności. Testy SQL pozostają w Trino i Athenie, testy planów Terraform korzystają z atrap dostawców.
 
@@ -53,7 +53,7 @@ W `testdata/` przechowujemy małe syntetyczne dane. Każdy przypadek ma wejście
 | batch-job | Zapisane polecenie kontenera i deskryptor [zadania](processing.md) | Lokalny proces przyjmuje te same argumenty i odczytuje identyczny opis |
 | service-errors | Zanonimizowane odpowiedzi SDK lub testowy serwer HTTP | Przejściowe ograniczenie, trwała odmowa, brak klucza i poprawne zakończenie kontekstu |
 
-Nie tworzymy fikcyjnej integracji S3 → Lambda. Po wdrożeniu w sandboxie porównujemy przykłady z rzeczywistymi, oczyszczonymi rezultatami reguły i uruchomień. Zmiana kontraktu aktualizuje producenta, konsumenta i próbki zgodności w tej samej zmianie.
+Nie tworzymy fikcyjnej integracji S3 → Lambda. Po wdrożeniu w środowisku dev porównujemy przykłady z rzeczywistymi, oczyszczonymi rezultatami reguły i uruchomień. Zmiana kontraktu aktualizuje producenta, konsumenta i próbki zgodności w tej samej zmianie.
 
 ## Jeden scenariusz regresji od Raw do publikacji
 
@@ -75,10 +75,10 @@ Nie tworzymy fikcyjnej integracji S3 → Lambda. Po wdrożeniu w sandboxie poró
 | Step Functions Standard | Przepływ parametrów, oczekiwanie na zadania, Retry/Catch, timeout, bezpieczne ponowienie i brak przedwczesnej publikacji |
 | Cały stos | Limity, opóźnienia, koszt, alarmy i sprzątanie po nieudanym uruchomieniu |
 
-Wynik testu z AWS Emulator nie zwalnia z powyższych kontroli w sandboxie.
+Wynik testu z AWS Emulator nie zwalnia z powyższych kontroli w środowisku dev.
 
-## CI i promocja
+## CI i wdrożenia dev
 
 - **Każdy PR** przechodzi kontrolę formatowania, go vet, testy Go, kontrakty, integrację lokalną i testy Terraform bez poświadczeń. Testy współbieżności Go uruchamiamy także z wykrywaniem wyścigów na wspieranej platformie.
-- **Przed promocją wydania** jawny workflow sprawdza konto i region sandboxu względem dozwolonej listy, wdraża izolowany stos z zatwierdzonego planu i wykonuje mały zestaw AWS. Konto produkcyjne nie jest celem testów. Oddzielny test MQTT jest wymagany dla zmian wejścia i przed pierwszym pełnym wydaniem.
-- **Po teście** zachowujemy raport i koszt, usuwamy wyłącznie zasoby danego uruchomienia, także po awarii. Oznaczenia właściciela i czasu wygaśnięcia pozwalają wykryć pozostałości. Pełne przebiegi 7 i 84 dni uruchamiamy oddzielnie od testów PR.
+- **Przed wdrożeniem na dev** jawny workflow sprawdza konto i region dev względem dozwolonej listy, wdraża izolowany stos z zatwierdzonego planu i wykonuje mały zestaw AWS. Konto produkcyjne nie jest celem testów. Oddzielny test MQTT jest wymagany dla zmian wejścia i przed pierwszym pełnym wydaniem.
+- **Po teście** eksportujemy raport poza stos i wykonujemy [procedurę usuwania dev](terraform.md#usuwanie-dev), także po awarii. Pozostałe zasoby lub niepełna weryfikacja oznaczają błąd zadania CI. Oznaczenia właściciela i czasu wygaśnięcia pozwalają wykryć pozostałości. Pełne przebiegi 7 i 84 dni uruchamiamy oddzielnie od testów PR.

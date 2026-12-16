@@ -10,7 +10,11 @@ System przyjmuje pozycje GPS telefonów i rekonstruuje z historii w S3 ruch popu
 
 Pierwszy przekrój uruchamiamy lokalnie na plikach bez konta AWS. Te same zadania Go wdrażamy jako obraz kontenera w AWS Batch na Fargate. Zapytania SQL sprawdzamy lokalnie w Trino i na AWS w Athenie. Terraform definiuje środowiska i integracje. Opcjonalna warstwa [AWS Emulator](docs/testing.md#aws-emulator) pozwoli sprawdzić produkcyjny adapter S3 przez AWS SDK for Go v2.
 
-[Plan repozytorium i kolejność prac](docs/engineering.md) · [Testy lokalne i AWS](docs/testing.md) · [Moduły Terraform](docs/terraform.md) · [Zasady kolejnych zmian](AGENTS.md)
+## Plan wdrożenia
+
+Realizujemy [sześć faz](docs/roadmap.md). Jedynym środowiskiem AWS jest obecnie **dev**. Stos jest tymczasowy. [Pełne usuwanie dev](docs/terraform.md#usuwanie-dev) obejmuje również dane, obrazy, logi i wyniki zapytań. Potrzebne wyniki należy pobrać przed zniszczeniem stosu.
+
+[Plan repozytorium](docs/engineering.md) · [Testy lokalne i AWS](docs/testing.md) · [Moduły Terraform](docs/terraform.md) · [Zasady kolejnych zmian](AGENTS.md)
 
 ## Zakres docelowego MVP
 

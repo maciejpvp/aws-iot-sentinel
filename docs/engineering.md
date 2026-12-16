@@ -38,7 +38,7 @@ tests/integration/          lokalny przepływ między komponentami
 tests/emulator/             opcjonalny profil AWS Emulator dla adapterów SDK
 tests/aws/                  jawnie uruchamiane testy w wydzielonym środowisku
 infra/modules/              zasoby grupowane według funkcji systemu
-infra/envs/                 konfiguracje wdrożeń sandbox i prod
+infra/envs/dev/             jedyne obecnie wdrażane środowisko AWS
 dashboard/                  widok danych opublikowanych
 ```
 
@@ -90,11 +90,4 @@ Każdy agregat ma pojedynczy plik SELECT ze stabilnymi nazwami relacji wejściow
 
 ## Kolejność wdrażania
 
-| Etap | Zakres | Warunek zakończenia |
-|---|---|---|
-| 1 | Kontrakt v1, próbki, przypięte narzędzia i lokalne clean w Go | Bez poświadczeń powstaje zweryfikowany Parquet z Raw, łącznie z testem konfliktu |
-| 2 | Terraform dla S3, katalogu, Atheny i minimalnego wykonania Batch | Walidacja i testy planu bez AWS, opcjonalnie test adaptera S3 z AWS Emulator, następnie mały test odczytu Parquet w sandboxie |
-| 3 | Stan detektorów Go, SQL profili i prognoz, lokalny eksport | Powtarzalny przebieg od Raw do manifestu z testem braku danych z przyszłości |
-| 4 | Step Functions, publikacja, obserwowalność i test awarii | Ten sam zestaw daje zgodne wyniki lokalnie i na AWS, ponowienie jest bezpieczne |
-| 5 | Reguła IoT Core, Firehose i osobny test MQTT | Zgodny kontrakt Raw i potwierdzona izolacja urządzeń na AWS |
-| 6 | Test 7 dni, następnie 84 dni i widok OSM | Raport kosztów, jakości i pokrycia z porównaniem modeli bazowych |
+[Plan sześciu faz](roadmap.md) określa zakres i warunki odbioru. Każdy nowy zasób dev musi mieć [przetestowaną ścieżkę usunięcia](terraform.md#usuwanie-dev) wraz z danymi tworzonymi podczas pracy.
