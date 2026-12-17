@@ -17,12 +17,14 @@ Na razie budujemy tylko **dev**. Każda faza ma sprawdzalny wynik. Od pierwszego
 
 ## 2. Lokalny przepływ danych · Local Data Pipeline
 
-- [ ] Przygotować odtwarzalne zestawy Raw NDJSON, w tym duplikaty, konflikt, opóźnienie, luki i zmianę czasu.
-- [ ] Zbudować worker Go dla Clean, adapter plików i zapis Parquet ZSTD według daty pomiaru UTC.
-- [ ] Zweryfikować schemat, sumy kontrolne, liczniki i odporność na zmianę kolejności plików.
-- [ ] Dodać opcjonalny test tego samego adaptera S3 z AWS Emulator. Zwykłe testy pozostają niezależne od emulatora.
+- [x] Przygotować odtwarzalne zestawy Raw NDJSON, w tym duplikaty, konflikt, opóźnienie, luki i zmianę czasu.
+- [x] Zbudować worker Go dla Clean, adapter plików i zapis Parquet ZSTD według daty pomiaru UTC.
+- [x] Zweryfikować schemat, sumy kontrolne, liczniki i odporność na zmianę kolejności plików.
+- [x] Dodać opcjonalny test tego samego adaptera S3 z AWS Emulator. Zwykłe testy pozostają niezależne od emulatora.
 
 **Odbiór.** Dla b29a z powtórzeniem cztery wiersze Raw dają trzy pomiary Clean. Konflikt pod jednym kluczem blokuje publikację.
+
+**Wynik lokalny.** [Przebieg plikowy](testing.md#lokalny-przebieg-clean) i [test S3 w AWS Emulator](testing.md#aws-emulator) potwierdziły bilans 4 → 3 oraz brak manifestu sukcesu po konflikcie. Zweryfikowano też ponowienie po przerwanym zapisie, spóźnioną dostawę, odstępy przez północ UTC i granice doby ze zmianą czasu. Rzeczywiste S3, Glue, Athena i Batch pozostają w fazie 3.
 
 ## 3. Jezioro danych na AWS · AWS Data Lake
 
@@ -58,3 +60,26 @@ Na razie budujemy tylko **dev**. Każda faza ma sprawdzalny wynik. Od pierwszego
 - [ ] Czytać opublikowane wycinki bez poświadczeń AWS w przeglądarce. Jeśli dojdą zasoby hostingu, objąć je tym samym cyklem usuwania dev.
 
 **Odbiór.** Użytkownik przechodzi od agregatu do obserwacji źródłowych. Lokalnie pobrane wydanie można przeglądać po usunięciu infrastruktury dev.
+
+## Dalszy plan · graf współobecności
+
+Po fazie 4 możemy rozpocząć eksperyment na syntetycznych danych. Pozostaje on poza kryteriami odbioru sześciu faz MVP. Chcemy sprawdzić, które urządzenia regularnie tworzą grupy, co łączy różne grupy i jak ich skład zmienia się z tygodnia na tydzień. **Współobecność telefonów nie potwierdza znajomości ani rodzaju relacji między ludźmi.**
+
+### Analiza grafowa w Go
+
+- [ ] Zbudować w pamięci workera graf dla wybranego okna czasu i `release_id`. Przy 100 telefonach mamy najwyżej 4950 nieuporządkowanych par. Węzeł oznacza telefon, a jedna nieskierowana krawędź zbiera epizody pary w tym oknie.
+- [ ] Wykorzystać [tabele](data.md) `features.encounters` i `features.pair_day` oraz istniejące [reguły współobecności](analysis.md#4-powtarzalna-współobecność). Pokazać liczbę dni, czas w ruchu i na postoju, udział czasu razem we wspólnym czasie obserwacji i odwołania do epizodów. Przy zerowym wspólnym pokryciu pozostawić udział nieznany.
+- [ ] Wykryć grupy, wspólnych sąsiadów i urządzenia łączące grupy. Porównać kolejne tygodnie przed wyłączeniem zatłoczonych epizodów i po nim. Przy spadku pokrycia GPS wstrzymać wniosek o zaniku połączenia.
+
+**Sprawdzenie.** W [scenariuszu Jones i Alysa](demo.md) porównać ich parę z pasażerami obserwowanymi razem wyłącznie w metrze. Po odfiltrowaniu zatłoczonych przejazdów wskazać, które połączenia nadal mają dowody poza transportem. Dodać przypadek z luką GPS. Tylko osobna rola oceny może porównać wykryte grupy z syntetycznym `truth`.
+
+### Publikacja i dashboard
+
+- [ ] Dołączyć do [wydania](publication.md) odtwarzalne wycinki grafu z parametrami analizy i czasem odcięcia. S3 pozostaje źródłem danych dla wydania.
+- [ ] Zsynchronizować graf z osią czasu mapy 2D. Umożliwić wybór telefonu, filtrowanie ruchu i postojów oraz przejście od krawędzi do konkretnych epizodów na mapie. Sprawdzić widok na pobranym wydaniu po usunięciu dev.
+
+### Kolejne eksperymenty
+
+- [ ] **Miejsca i przepływy.** Sprawdzić, które obszary miasta łączą grupy. Najpierw zdefiniować wspólne obszary przestrzenne, ponieważ `place_id` jest lokalny dla telefonu.
+- [ ] **Prognozy.** Sprawdzić, czy cechy grafu poprawiają [prognozy ruchu populacji](prediction.md) względem modelu bazowego. Dla każdej prognozy odtworzyć graf wyłącznie z danych dostępnych w chwili decyzji.
+- [ ] **Opcjonalny test Amazon Neptune po MVP.** Jeśli zapytania o pośrednie połączenia lub wykrywanie grup przekroczą ustalony budżet czasu lub pamięci, porównać odpowiednio Neptune Database lub Neptune Analytics z workerem Go na tym samym wydaniu. Zmierzyć zgodność wyników, czas importu i zapytań oraz pełny koszt testu. W dev sprawdzić [usunięcie zasobów i brak płatnych pozostałości](terraform.md#usuwanie-dev). Decyzję o wdrożeniu uzależnić od wyników porównania.

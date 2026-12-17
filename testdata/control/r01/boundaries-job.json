@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "run_id": "r01",
+  "release_id": "boundaries",
+  "attempt_id": "a01",
+  "input_manifest": "control/r01/boundaries.json",
+  "rules_version": "baseline-01",
+  "from_local_date": "2026-03-07",
+  "until_local_date": "2026-03-09"
+}

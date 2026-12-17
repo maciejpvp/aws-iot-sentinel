@@ -14,6 +14,7 @@ test: check-go
 
 bootstrap: check-go check-terraform
 	go mod download
+	go mod tidy -diff
 	$(TF) init -backend=false -input=false -lockfile=readonly
 
 check-go:
@@ -31,3 +32,13 @@ test-infra: check-terraform
 
 test-race: check-go
 	go test -race ./...
+
+.PHONY: replay test-emulator
+
+JOB ?= control/r01/duplicate-job.json
+
+replay: check-go
+	@go run ./cmd/worker -job "$(JOB)" -input testdata
+
+test-emulator: check-go
+	sh tests/emulator/run.sh

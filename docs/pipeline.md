@@ -91,3 +91,29 @@ Przykładowy wynik ostatniego wiersza w Parquet przedstawiony jako JSON. Odległ
 ```
 
 Minuta bez odczytów ma reports = 0 i średnią null. Po wyborze danych dostępnych na daną chwilę ponownie obliczamy odstępy. Test wejścia MQTT porównuje pięć pól po deduplikacji. Rzeczywista dostępność pliku może się różnić od czasu symulowanego w zestawie testowym.
+
+## 4. Manifest etapu Clean
+
+W fazie 2 [opis zadania](../testdata/control/r01/duplicate-job.json) łączy manifest Raw z identyfikatorami wydania i próby, zakresem dni i [wersją parametrów](../configs/clean.go). Worker przyjmuje wyłącznie pomiary w przedziale od lokalnej północy `from_local_date` do lokalnej północy `until_local_date` z wyłączeniem końca. Dostawa może nastąpić później. Limitem dla każdego pliku sterującego na wejściu jest 16 MiB.
+
+[Kontrakt v1](../contracts/v1/clean.go) określa format zadania, pomiaru Parquet, raportu i kwarantanny. Poniżej przykład raportu `control/r01/duplicate/clean.json`. Skrót wejścia dotyczy bajtów manifestu Raw, a skrót partycji obejmuje gotowy plik Parquet. Zmiana kolejności obiektów może zmienić skrót manifestu przy takich samych obserwacjach.
+
+```json
+{
+  "schema_version": 1, "run_id": "r01", "release_id": "duplicate", "attempt_id": "a01",
+  "input_manifest": "control/r01/duplicate.json", "rules_version": "baseline-01",
+  "from_local_date": "2026-03-02", "until_local_date": "2026-03-03",
+  "input_sha256": "d692ee570bad53e21aa87fa708730e546a652dcf14382424f069150fd45bea36",
+  "raw_rows": 4, "clean_rows": 3, "duplicates": 1, "low_accuracy": 0,
+  "partitions": [{
+    "event_date": "2026-03-02",
+    "key": "clean/positions/v1/run_id=r01/release_id=duplicate/attempt_id=a01/event_date=2026-03-02/part-00000.parquet",
+    "rows": 3,
+    "sha256": "f84f51ad73995aa9eb4ca7748603569f85120569e73180dc64bce0544b768a8b"
+  }]
+}
+```
+
+Konsument czyta wyłącznie pliki wskazane w zatwierdzonym manifeście etapu. Worker zapisuje go po sprawdzeniu sum wejściowych, bilansu `raw_rows = clean_rows + duplicates` i oczekiwań. Nieudana próba może zostawić pliki w swoim prefiksie. Wznowienie korzysta z nowego `attempt_id`. Pełna publikacja wydania i przełączenie aktywnego wskaźnika pozostają zadaniami późniejszych faz.
+
+Przy pierwszym konflikcie worker zatrzymuje przetwarzanie. W przykładzie `control/r01/conflict/a01/quarantine.json` pole `records` zawiera `[{"object_index":0,"line":3},{"object_index":1,"line":1}]`. Indeksy obiektów liczymy od zera w manifeście wskazanym przez `input_sha256`, a numery wierszy od jednego. Surowe pozycje pozostają w Raw. Niezgodny schemat, zakres lub suma wejścia daje INVALID, a niezgodność oczekiwanej liczby pomiarów daje INCOMPLETE. Każdy z tych błędów blokuje zatwierdzenie.

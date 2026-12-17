@@ -1,6 +1,6 @@
 # aws-iot-sentinel · analiza mobilności na AWS
 
-**Phase 1 · Project Foundation · kontrakty v1 i testy lokalne**
+**Phase 2 · Local Data Pipeline · Raw NDJSON → Clean Parquet ZSTD**
 
 System przyjmuje pozycje GPS telefonów i rekonstruuje z historii w S3 ruch populacji, rutyny urządzeń i przewidywane kolejne miejsca. W demonstracji używamy syntetycznych telefonów i obserwacji w rzeczywistym układzie ulic OpenStreetMap. Przykładowy obszar to Nowy Jork. Dane OSM opisują geografię. Zachowania i relacje pochodzą z danych testowych.
 
@@ -13,16 +13,17 @@ Zainstaluj Go w wersji z [go.mod](go.mod), Terraform w wersji z [.terraform-vers
 ```sh
 make bootstrap
 make test
+make replay
 make test-infra
 ```
 
-Pierwsze polecenie pobiera dostawcę Terraform. Testy działają bez konta AWS, Dockera i emulatora. Na platformie z obsługą detektora wyścigów uruchom też `make test-race`.
+Pierwsze polecenie pobiera moduły Go i dostawcę Terraform. Powyższe polecenia działają bez konta AWS, Dockera i emulatora. Na platformie z obsługą detektora wyścigów uruchom też `make test-race`.
 
-Obecnie można sprawdzić [kontrakty v1](docs/data.md), odczyt przykładowego NDJSON i plan dev z atrapą AWS. Root Terraform nie definiuje jeszcze zasobów. Następna faza obejmie zapis Clean do Parquet.
+`make replay` uruchamia [worker Clean](cmd/worker/main.go) na plikach. Wypisuje katalog tymczasowy i klucz manifestu z liczbą wierszy oraz sumami SHA-256. Dla b29a z powtórzeniem zobaczysz `raw=4 clean=3 duplicates=1`. [Pozostałe scenariusze](docs/testing.md#lokalny-przebieg-clean) obejmują konflikt, opóźnienie i zmianę czasu. Root Terraform nadal nie tworzy zasobów.
 
 ## Go i Terraform od pierwszego etapu
 
-Pierwszy przekrój uruchamiamy lokalnie na plikach bez konta AWS. Te same zadania Go wdrażamy jako obraz kontenera w AWS Batch na Fargate. Zapytania SQL sprawdzamy lokalnie w Trino i na AWS w Athenie. Terraform definiuje środowiska i integracje. Opcjonalna warstwa [AWS Emulator](docs/testing.md#aws-emulator) pozwoli sprawdzić produkcyjny adapter S3 przez AWS SDK for Go v2.
+Etap Clean działa na plikach oraz z adapterem S3 przez AWS SDK for Go v2. Opcjonalny test `make test-emulator` uruchamia [AWS Emulator](docs/testing.md#aws-emulator) w Dockerze. W kolejnych fazach wdrożymy ten sam worker jako obraz kontenera w AWS Batch na Fargate. Zapytania SQL sprawdzimy lokalnie w Trino i na AWS w Athenie. Terraform definiuje środowisko i integracje.
 
 ## Plan wdrożenia
 
@@ -39,6 +40,8 @@ Realizujemy [sześć faz](docs/roadmap.md). Jedynym środowiskiem AWS jest obecn
 5. **Docelowe wejście urządzeń.** Telefon publikuje przez MQTT do AWS IoT Core. Reguła kieruje rekord do Amazon Data Firehose, który buforuje go przed S3. Osobny test obejmuje cały transport od urządzenia.
 
 Pełny generator miasta, symulacja ruchu ulicznego i rozbudowana wizualizacja pozostają poza MVP. [Wcześniejszy projekt symulatora](docs/simulator/README.md) zachowujemy jako materiał do ewentualnego generatora testów.
+
+W dalszym planie [graf współobecności](docs/roadmap.md#dalszy-plan--graf-współobecności) pozwoli zbadać grupy urządzeń i zmiany ich składu w czasie. Zaczniemy od analizy w Go. Amazon Neptune pozostaje opcjonalnym eksperymentem po MVP.
 
 ## Dokumentacja
 

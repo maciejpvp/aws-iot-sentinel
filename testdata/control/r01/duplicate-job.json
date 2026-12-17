@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "run_id": "r01",
+  "release_id": "duplicate",
+  "attempt_id": "a01",
+  "input_manifest": "control/r01/duplicate.json",
+  "rules_version": "baseline-01",
+  "from_local_date": "2026-03-02",
+  "until_local_date": "2026-03-03"
+}

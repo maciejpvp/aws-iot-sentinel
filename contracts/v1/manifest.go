@@ -73,8 +73,13 @@ func DecodeManifest(data []byte) (InputManifest, error) {
 	return m, nil
 }
 
+// ValidObjectKey keeps object names relative to the configured root on both stores.
+func ValidObjectKey(key string) bool {
+	return fs.ValidPath(key) && key != "." && !strings.ContainsAny(key, "\\\x00\r\n")
+}
+
 func validRawKey(key string) bool {
-	if !fs.ValidPath(key) || strings.ContainsAny(key, "\\\x00\r\n") {
+	if !ValidObjectKey(key) {
 		return false
 	}
 	tail, ok := strings.CutPrefix(key, "raw/positions/v1/ingest_date=")

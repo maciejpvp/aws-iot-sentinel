@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "run_id": "r01",
+  "source": "fixture",
+  "timezone": "America/New_York",
+  "objects": [
+    {
+      "key": "raw/positions/v1/ingest_date=2026-03-03/b29a.ndjson",
+      "available_ms": 1772521200000,
+      "sha256": "c57744ccc92de9b976e5f5abce177d796c3e518ac73e6f8705b6d9f657f0c040"
+    },
+    {
+      "key": "raw/positions/v1/ingest_date=2026-03-04/conflict.ndjson",
+      "available_ms": 1772604000000,
+      "sha256": "b1809da42dbf604b4245f977d3fbaf985d67c30d4c0577ed1e66d2f6370beedd"
+    }
+  ],
+  "expected": [
+    {
+      "phone_id": "p017",
+      "unique_positions": 3
+    }
+  ]
+}

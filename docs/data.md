@@ -8,7 +8,7 @@
 
 Typy Go i ich dekodery określają format [pomiaru](../contracts/v1/position.go) i [manifestu wejścia](../contracts/v1/manifest.go). Ten sam dekoder pomiaru obsługuje MQTT i pojedynczy wiersz [Raw](../internal/telemetry/raw.go). Odrzuca nieznane i powtórzone pola. Wersję pomiaru wskazuje prefiks Raw, a manifestu pole `schema_version`. Telefon nie dodaje pola wersji.
 
-[Specyfikacja 18 tabel](../contracts/v1/tables.json) definiuje kolejność kolumn, typy Glue, dopuszczalność null, jednostki, klucze logiczne i uporządkowane partycje typu string. [Przykłady](../testdata/tables.json) to niezależne wiersze bez kluczy partycji. Testy sprawdzają ich zgodność ze specyfikacją. W kolejnych fazach ta sama specyfikacja posłuży do kontroli zapisu Parquet i definicji Glue. Worker Go zapisze clean.positions i cechy sekwencyjne. Wspólne SELECT utworzą clean.reporting, agregaty dobowe, profile i prognozy.
+[Specyfikacja 18 tabel](../contracts/v1/tables.json) definiuje kolejność kolumn, typy Glue, dopuszczalność null, jednostki, klucze logiczne i uporządkowane partycje typu string. [Przykłady](../testdata/tables.json) to niezależne wiersze bez kluczy partycji. Testy porównują ze specyfikacją przykłady oraz rzeczywisty schemat Parquet dla `clean.positions`. W fazie 3 ta sama specyfikacja posłuży do definicji Glue. Wspólne SELECT utworzą clean.reporting, agregaty dobowe, profile i prognozy.
 
 Nowe pole opcjonalne wymaga testu odczytu starszego zestawu i aktualizacji konsumenta przed producentem. Zmiana typu, znaczenia, klucza lub pięciopolowego formatu Raw wymaga nowej wersji, osobnego prefiksu i planu migracji. Zachowujemy próbki poprzedniej wersji i jawnie odrzucamy nieobsługiwane wersje.
 
@@ -20,7 +20,7 @@ Nowe pole opcjonalne wymaga testu odczytu starszego zestawu i aktualizacji konsu
 
 ## Format i czas
 
-S3 Raw przechowuje nieskompresowany NDJSON UTF-8. Od warstwy Clean proponujemy Parquet z kompresją Zstandard. Typy w tabelach podano w zapisie Glue. JSON UTF-8 dla manifestów i wycinków dashboardu. Wszystkie czasy zdarzeń to bigint w milisekundach Unix UTC. Doba aktywności jest liczona w America/New_York, również przy zmianie czasu. Przedziały [start_ms, end_ms). Długości liczymy na osi UTC. Dzień lokalny ma 23, 24 lub 25 godzin.
+S3 Raw przechowuje nieskompresowany NDJSON UTF-8. Clean używa Parquet z kompresją Zstandard. Typy w tabelach podano w zapisie Glue. JSON UTF-8 dla manifestów i wycinków dashboardu. Wszystkie czasy zdarzeń to bigint w milisekundach Unix UTC. Doba aktywności jest liczona w America/New_York, również przy zmianie czasu. Przedziały [start_ms, end_ms). Długości liczymy na osi UTC. Dzień lokalny ma 23, 24 lub 25 godzin.
 
 ## raw.positions · pięć pól pomiarowych
 
@@ -39,7 +39,9 @@ Brak odczytu oznacza brak wiersza. Dane są niepuste. W obrębie run_id kluczem 
 | Warstwa | Przykładowy prefiks S3 | Organizacja |
 |---|---|---|
 | Raw | raw/positions/v1/ingest_date=2026-03-03/ | NDJSON, jedna linia na pomiar, partycja techniczna string według czasu przyjęcia |
-| Clean | clean/positions/v1/run_id=r01/release_id=v01/event_date=2026-03-02/ | Parquet po walidacji. Data UTC z measured_ms, najwcześniejszy available_ms dla identycznych powtórzeń |
+| Clean | clean/positions/v1/run_id=r01/release_id=v01/attempt_id=a01/event_date=2026-03-02/ | Parquet po walidacji. Data UTC z measured_ms, najwcześniejszy available_ms dla identycznych powtórzeń |
+
+Katalog `attempt_id` izoluje zapisy prób. Klucze partycji Glue pozostają trzy — `run_id`, `release_id` i `event_date`. Rejestracja w fazie 3 wskaże lokalizację z [zatwierdzonego manifestu Clean](pipeline.md#4-manifest-etapu-clean).
 
 **Trzy zegary.** Pomiar z 3 marca o 02:00 UTC należy do partycji Clean z 3 marca. W Nowym Jorku przypada na 2 marca o 21:00. Jeśli zostanie dostarczony 4 marca, pierwotne zamknięcie profilu za 2 marca jeszcze go nie uwzględnia.
 

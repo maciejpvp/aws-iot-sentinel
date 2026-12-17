@@ -11,6 +11,8 @@ import (
 	v1 "github.com/maciejpvp/aws-iot-sentinel/contracts/v1"
 )
 
+var ErrInvalid = errors.New("invalid NDJSON")
+
 // Bound memory even if a damaged object contains no line breaks.
 const maxRecordBytes = 128 * 1024
 
@@ -20,14 +22,14 @@ func ReadRaw(r io.Reader, consume func(v1.Position) error) error {
 	for n := 1; ; n++ {
 		line, err := reader.ReadSlice('\n')
 		if err == bufio.ErrBufferFull {
-			return fmt.Errorf("record %d: size limit exceeded", n)
+			return fmt.Errorf("%w: record %d: size limit exceeded", ErrInvalid, n)
 		}
 		if err == io.EOF {
 			switch {
 			case len(line) > 0:
-				return fmt.Errorf("record %d: missing final LF", n)
+				return fmt.Errorf("%w: record %d: missing final LF", ErrInvalid, n)
 			case n == 1:
-				return errors.New("empty raw object")
+				return fmt.Errorf("%w: empty raw object", ErrInvalid)
 			default:
 				return nil
 			}
@@ -36,11 +38,11 @@ func ReadRaw(r io.Reader, consume func(v1.Position) error) error {
 			return fmt.Errorf("read record %d: %w", n, err)
 		}
 		if bytes.ContainsRune(line, '\r') {
-			return fmt.Errorf("record %d: unexpected CR", n)
+			return fmt.Errorf("%w: record %d: unexpected CR", ErrInvalid, n)
 		}
 		p, err := v1.DecodePosition(line)
 		if err != nil {
-			return fmt.Errorf("record %d: %w", n, err)
+			return fmt.Errorf("%w: record %d: %w", ErrInvalid, n, err)
 		}
 		if err := consume(p); err != nil {
 			return err

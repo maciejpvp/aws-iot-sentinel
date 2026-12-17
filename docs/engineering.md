@@ -23,19 +23,19 @@ Jeden moduł Go i wspólny cykl wydania. Katalog twórz dopiero wraz z pierwszym
 
 ```text
 AGENTS.md                   zasady obowiązujące przy kolejnych zmianach
-go.mod                      przypięta wersja Go, go.sum od pierwszej zewnętrznej zależności
+go.mod, go.sum              przypięta wersja Go, wersje i sumy kontrolne modułów
 cmd/worker/                 punkt wejścia etapów clean, features, publish
 cmd/replay/                 narzędzie lokalne do odtwarzania zdarzeń i uruchamiania etapów
 internal/telemetry/         odczyt NDJSON dekoderem kontraktu i normalizacja próbek
 internal/mobility/          reguły czasowe i przestrzenne, stan detekcji
 internal/jobs/              wykonanie zadania, konfiguracja i granice I/O
 internal/adapters/          pliki, S3 i integracje SDK dodawane w miarę potrzeb
-contracts/v1/               typy i dekodery wejść Go oraz specyfikacja kolumn w tables.json
+contracts/v1/               typy i dekodery wejść Go, wyniki Clean i specyfikacja kolumn w tables.json
 analytics/sql/              wspólne zapytania i oddzielne otoczki materializacji
 configs/                    parametry reguł i zestawów syntetycznych
 testdata/                   małe przykłady, zdarzenia, oczekiwane wyniki
 tests/integration/          lokalny przepływ między komponentami
-tests/emulator/             opcjonalny profil AWS Emulator dla adapterów SDK
+tests/emulator/             kontener i skrypt dla profilu emulator w tests/integration
 tests/aws/                  jawnie uruchamiane testy w wydzielonym środowisku
 infra/modules/              zasoby grupowane według funkcji systemu
 infra/envs/dev/             jedyne obecnie wdrażane środowisko AWS
@@ -72,6 +72,10 @@ CleanJob:
 ```
 
 Fragmentowanie jest wewnętrzne. Nie tworzymy partycji Glue na telefon. Łączymy małe wyniki według daty. gap_s uwzględnia ostatni pomiar z poprzedniej partycji. Dane nie muszą przyjść w kolejności. Etap features przenosi stan przez północ. Dla par porównuje wszystkie potrzebne telefony w tej samej ramie czasu, również z różnych fragmentów. Test ze zmienioną kolejnością plików i liczbą fragmentów ma dać te same rekordy.
+
+[CleanJob](../internal/jobs/clean.go) buforuje do 65 536 pomiarów, grupuje je według daty UTC i skrótu FNV-1a z `phone_id`, po czym zapisuje porcje w prywatnym katalogu tymczasowym. Sortuje w pamięci jeden fragment jednej daty. Zachowuje ostatni czas każdego telefonu między datami. Ten podział zmniejsza pamięć potrzebną na sortowanie kosztem dodatkowego zapisu na dysk. Zużycie pamięci nadal zależy od największego fragmentu, a dysku od całego wejścia. Przed wdrożeniem zmierzymy oba na tygodniu danych.
+
+Worker tworzy jeden plik Parquet na datę. Adapter plików ogranicza ścieżki przez `os.Root` i udostępnia ukończony plik przez dowiązanie twarde. Adapter S3 stosuje `PutObject` z `If-None-Match: *`. W obu przypadkach istniejący klucz blokuje nadpisanie. `make replay` wybiera bezpośrednio ten sam program `cmd/worker`. Osobne narzędzie odtwarzania będzie potrzebne dopiero dla wielu etapów.
 
 ## SQL bez drugiej implementacji
 

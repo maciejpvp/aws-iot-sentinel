@@ -1,6 +1,8 @@
 name: Pull request checks
 
-on: pull_request
+on:
+  pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -16,7 +18,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-          cache: false
+          cache: true
       - id: terraform
         run: echo "version=$(cat .terraform-version)" >> "$GITHUB_OUTPUT"
       - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
@@ -27,3 +29,5 @@ jobs:
       - run: make test
       - run: make test-race
       - run: make test-infra
+      - if: github.event_name == 'workflow_dispatch'
+        run: make test-emulator

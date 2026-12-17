@@ -1,0 +1,95 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+	_ "time/tzdata"
+
+	"github.com/aws/aws-sdk-go-v2/config"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
+
+	"github.com/maciejpvp/aws-iot-sentinel/configs"
+	"github.com/maciejpvp/aws-iot-sentinel/internal/adapters"
+	"github.com/maciejpvp/aws-iot-sentinel/internal/jobs"
+)
+
+func main() {
+	if err := run(); err != nil {
+		code := "IO_ERROR"
+		for _, kind := range []error{jobs.ErrInvalid, jobs.ErrConflict, jobs.ErrIncomplete, context.Canceled, context.DeadlineExceeded} {
+			if errors.Is(err, kind) {
+				code = kind.Error()
+				break
+			}
+		}
+		fmt.Fprintln(os.Stderr, "clean failed:", code)
+		os.Exit(1)
+	}
+}
+
+func run() error {
+	jobKey := flag.String("job", "", "relative Clean request key")
+	input := flag.String("input", "", "local input directory")
+	output := flag.String("output", "", "local output directory (default: new temporary directory)")
+	bucket := flag.String("bucket", "", "S3 bucket for input and output")
+	shards := flag.Int("shards", 4, "internal shards per UTC date")
+	timeout := flag.Duration("timeout", 30*time.Minute, "job timeout")
+	flag.Parse()
+	if *jobKey == "" || *timeout <= 0 || flag.NArg() != 0 || (*input == "") == (*bucket == "") || (*bucket != "" && *output != "") {
+		flag.Usage()
+		return jobs.ErrInvalid
+	}
+	base, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	ctx, cancel := context.WithTimeout(base, *timeout)
+	defer cancel()
+	job := jobs.CleanJob{Rules: configs.Baseline(), Shards: *shards}
+	if *bucket != "" {
+		cfg, err := config.LoadDefaultConfig(ctx, config.WithRetryMaxAttempts(3))
+		if err != nil {
+			return err
+		}
+		client := s3.NewFromConfig(cfg)
+		if client.Options().BaseEndpoint != nil || cfg.Region == "" {
+			return jobs.ErrInvalid
+		}
+		store := adapters.S3{Client: client, Bucket: *bucket}
+		job.Input, job.Output = store, store
+	} else {
+		in, err := os.OpenRoot(*input)
+		if err != nil {
+			return err
+		}
+		defer in.Close()
+		if *output == "" {
+			*output, err = os.MkdirTemp("", "sentinel-replay-*")
+		} else {
+			err = os.MkdirAll(*output, 0700)
+		}
+		if err != nil {
+			return err
+		}
+		out, err := os.OpenRoot(*output)
+		if err != nil {
+			return err
+		}
+		defer out.Close()
+		job.Input = adapters.Files{Root: in}
+		job.Output = adapters.Files{Root: out}
+		fmt.Println("output:", *output)
+	}
+	start := time.Now()
+	m, err := job.Run(ctx, *jobKey)
+	fmt.Printf("stage=clean run_id=%q release_id=%q attempt_id=%q raw=%d clean=%d duplicates=%d low_accuracy=%d duration=%s\n",
+		m.RunID, m.ReleaseID, m.AttemptID, m.RawRows, m.CleanRows, m.Duplicates, m.LowAccuracy, time.Since(start))
+	if err == nil {
+		fmt.Println("manifest:", m.ManifestKey())
+	}
+	return err
+}

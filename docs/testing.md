@@ -4,7 +4,7 @@
 
 ## Powtarzalny start z czystego repozytorium
 
-W Phase 1 wykonaj `make bootstrap`, następnie `make test` i `make test-infra`. [Workflow PR](../.github/workflows/pr.yml) wykonuje te same polecenia i sprawdza wyścigi. Wersje narzędzi znajdziesz w [go.mod](../go.mod) i [.terraform-version](../.terraform-version). Obecnie kod Go korzysta wyłącznie z biblioteki standardowej.
+Wykonaj `make bootstrap`, następnie `make test` i `make test-infra`. [Workflow PR](../.github/workflows/pr.yml) wykonuje te same polecenia i sprawdza wyścigi. Wersje narzędzi znajdziesz w [go.mod](../go.mod) i [.terraform-version](../.terraform-version).
 
 | Dostępny cel | Wymagania | Sprawdzany wynik |
 |---|---|---|
@@ -12,12 +12,12 @@ W Phase 1 wykonaj `make bootstrap`, następnie `make test` i `make test-infra`. 
 | `make test` | Go, bez Dockera i konta AWS | gofmt, go mod tidy -diff, go vet, testy Go i kontrakty v1 na małych danych |
 | `make test-race` | Go z obsługą race, cgo i kompilator C | Testy Go z wykrywaniem wyścigów |
 | `make test-infra` | Terraform po bootstrap | Formatowanie, walidacja i testy planu na atrapach |
+| `make replay` | Go i opis wejścia testowego | Uruchomienie Clean, raport i pliki w osobnym katalogu tymczasowym |
+| `make test-emulator` | Go, Docker, curl i dostęp do rejestru przy budowie obrazu | Opcjonalna integracja adaptera S3 przez AWS SDK for Go v2 |
 
 | Cel kolejnych faz | Wymagania | Sprawdzany wynik |
 |---|---|---|
-| `make replay` | Go i opis wejścia testowego | Uruchomienie wybranego etapu, raport i pliki w osobnym katalogu tymczasowym |
 | `make test-local` | Go i kontener Trino | Pełny przepływ lokalny od Raw po eksport, bez emulatorów usług AWS |
-| `make test-emulator` | Go i przypięta wersja AWS Emulator, bez konta AWS | Opcjonalna integracja adaptera S3 przez AWS SDK for Go v2 |
 | `make test-aws` | Jawny wybór konta dev, regionu i krótkotrwałej roli | Integracje usług na AWS, porównanie rezultatów i sprzątanie |
 
 Przypinamy toolchain Go, wersję CLI Terraform, zależności go.sum, wersje dostawców i digest obrazu Trino. Do obrazu workera dołączamy bazę stref czasowych potrzebną America/New_York. Czas systemowy testów jest stały lub wstrzyknięty. Próbki mają ziarno, oczekiwane wyniki i wersję schematu. Po pobraniu zależności zwykłe testy muszą przechodzić bez sieci zewnętrznej, konta AWS, ustawionego profilu i dostępu do metadanych instancji. Trino działa na sieci lokalnej testu.
@@ -34,9 +34,23 @@ Przypinamy toolchain Go, wersję CLI Terraform, zależności go.sum, wersje dost
 | Infrastruktura | Terraform validate oraz terraform test z planem i atrapami | Niewłaściwa rola, prefiks, zależność między modułami lub dodatkowa transformacja Firehose |
 | Integracja AWS | Wydzielony stos Terraform w środowisku dev i rzeczywiste usługi | Odrzucony zapis S3, różnica silnika SQL, utracony separator albo niedostępny obraz ECR |
 
+## Lokalny przebieg Clean
+
+| Polecenie | Wynik |
+|---|---|
+| `make replay` | b29a i późniejsze powtórzenie. Cztery wiersze Raw, trzy Clean, jeden duplikat. Jedna partycja UTC z 2 marca |
+| `make replay JOB=control/r01/boundaries-job.json` | Sześć pomiarów, dwa telefony, dwie daty UTC, jeden pomiar LOW_ACCURACY. Luka 300 s i przejście z 01:59:45 do 03:00:00 w 15 s |
+| `make replay JOB=control/r01/conflict-job.json` | Oczekiwany błąd CONFLICT i plik kwarantanny. Brak manifestu sukcesu |
+
+Dla własnego katalogu użyj `go run ./cmd/worker -input testdata -job control/r01/duplicate-job.json -output out -shards 4`. Kolejna próba wymaga nowego `attempt_id`, a zmiana zatwierdzonego wydania nowego `release_id`. Bez `-output` każdy przebieg dostaje osobny katalog tymczasowy. Po obejrzeniu wyników możesz go usunąć.
+
+[Testy integracyjne](../tests/integration) sprawdzają typy i kompresję zapisanych kolumn, SHA-256, kolejność obiektów, różną liczbę fragmentów, granice doby i najwcześniejszą dostępność. Obejmują też anulowanie, awarię przed zatwierdzeniem i ponowienie. Przy porównaniu projekcji na przykładzie b29a tolerujemy 1 µm w punkcie początkowym i do 2 cm dla zaokrąglonych odległości.
+
 ## AWS Emulator
 
-Pierwszym zakresem jest adapter S3. Planowany cel `make test-emulator` uruchamia się osobno, również na żądanie w CI. Nie dodajemy zależności do `make bootstrap`, `make test`, `make test-local` ani `make test-infra`.
+Uruchom `make test-emulator` albo ręcznie uruchom workflow przez `workflow_dispatch`. Zwykły PR pomija emulator. [Dockerfile](../tests/emulator/Dockerfile) przypina wersję [AWS Emulator v1.0.1296](https://github.com/aws/aws-emulator/releases/tag/v1.0.1296) i obraz bazowy. [Skrypt](../tests/emulator/run.sh) otwiera losowy port tylko na 127.0.0.1, sprawdza gotowość przez HTTPS i kopiuje certyfikat oraz poświadczenia bieżącego procesu do prywatnego katalogu tymczasowego. Po zakończeniu usuwa katalog i kontener z danymi. Obraz może pozostać w lokalnej pamięci podręcznej Dockera.
+
+Profil `emulator` w Go wymaga tych plików i jawnego lokalnego endpointu. Nie pobiera domyślnego profilu AWS. Telemetria emulatora jest wyłączona. Sposób instalacji opisuje [instrukcja AWS dla Dockera](https://docs.aws.amazon.com/emulator/latest/userguide/getting-started-docker.html).
 
 1. Uruchom odizolowaną instancję [AWS Emulator](https://github.com/aws/aws-emulator) w wersji przypiętej dla tego profilu. Sprawdź gotowość z limitem czasu. Użyj wyłącznie testowych poświadczeń i lokalnego endpointu S3. Błędna konfiguracja albo niedostępność emulatora kończy ten test błędem bez próby połączenia z AWS.
 2. Utwórz tymczasowy bucket. Załaduj manifest i te same dane b29a z powtórzeniem co w teście plikowym. Wykonaj etap clean z produkcyjnym adapterem S3. Odczytaj przez SDK wynikowy Parquet i raport. Oczekuj czterech rekordów Raw, trzech w Clean i jednego duplikatu.
