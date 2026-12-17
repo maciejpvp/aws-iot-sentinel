@@ -1,4 +1,4 @@
-# Kontrakt danych · v0.6
+# Kontrakt danych · v1
 
 [Projekt](../README.md) · [Przetwarzanie](architecture.md) · [Wnioskowanie](analysis.md)
 
@@ -6,7 +6,17 @@
 
 ## Właściciele kontraktów
 
-Wersjonowane specyfikacje w planowanym katalogu contracts opiszą pola, typy, jednostki, klucze, null i partycje. Worker Go zapisuje clean.positions i cechy sekwencyjne. Wspólne SELECT tworzą clean.reporting, agregaty dobowe, profile i prognozy. Testy porównują zapisany Parquet i deklaracje Glue ze specyfikacją. Nowe pole opcjonalne wymaga testu odczytu starszego zestawu. Zmiana typu, znaczenia albo klucza wymaga nowej wersji i planu migracji.
+Typy Go i ich dekodery określają format [pomiaru](../contracts/v1/position.go) i [manifestu wejścia](../contracts/v1/manifest.go). Ten sam dekoder pomiaru obsługuje MQTT i pojedynczy wiersz [Raw](../internal/telemetry/raw.go). Odrzuca nieznane i powtórzone pola. Wersję pomiaru wskazuje prefiks Raw, a manifestu pole `schema_version`. Telefon nie dodaje pola wersji.
+
+[Specyfikacja 18 tabel](../contracts/v1/tables.json) definiuje kolejność kolumn, typy Glue, dopuszczalność null, jednostki, klucze logiczne i uporządkowane partycje typu string. [Przykłady](../testdata/tables.json) to niezależne wiersze bez kluczy partycji. Testy sprawdzają ich zgodność ze specyfikacją. W kolejnych fazach ta sama specyfikacja posłuży do kontroli zapisu Parquet i definicji Glue. Worker Go zapisze clean.positions i cechy sekwencyjne. Wspólne SELECT utworzą clean.reporting, agregaty dobowe, profile i prognozy.
+
+Nowe pole opcjonalne wymaga testu odczytu starszego zestawu i aktualizacji konsumenta przed producentem. Zmiana typu, znaczenia, klucza lub pięciopolowego formatu Raw wymaga nowej wersji, osobnego prefiksu i planu migracji. Zachowujemy próbki poprzedniej wersji i jawnie odrzucamy nieobsługiwane wersje.
+
+## Granice wejścia v1
+
+- Dla współczesnych danych syntetycznych `measured_ms` i `available_ms` mają 13 cyfr. Ten warunek wykrywa omyłkowe użycie sekund i mikrosekund. Zakres konkretnego przebiegu należy do konfiguracji zadania.
+- Obiekt Raw musi zawierać co najmniej jeden rekord. Każdy kończy się pojedynczym LF. Limit 128 KiB na wiersz bez LF ogranicza pamięć czytnika przy uszkodzonym pliku.
+- [Manifest](../testdata/control/r01/input.json) ma źródło `fixture` lub `mqtt`, strefę czasową oraz niepustą listę obiektów. Każdy klucz jest unikalny, względny i zgodny z `raw/positions/v1/ingest_date=YYYY-MM-DD/…`. W v1 wybieramy SHA-256 bajtów obiektu łącznie z końcowym LF. Opcjonalne `expected` podaje dodatnią liczbę unikalnych pomiarów dla każdego wymienionego telefonu.
 
 ## Format i czas
 

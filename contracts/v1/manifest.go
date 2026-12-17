@@ -1,0 +1,87 @@
+package v1
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"io/fs"
+	"strings"
+	"time"
+)
+
+type InputManifest struct {
+	SchemaVersion int           `json:"schema_version"`
+	RunID         string        `json:"run_id"`
+	Source        string        `json:"source"`
+	Timezone      string        `json:"timezone"`
+	Objects       []RawObject   `json:"objects"`
+	Expected      []Expectation `json:"expected,omitempty"`
+}
+
+type RawObject struct {
+	Key         string `json:"key"`
+	AvailableMS int64  `json:"available_ms"`
+	SHA256      string `json:"sha256"`
+}
+
+type Expectation struct {
+	PhoneID         string `json:"phone_id"`
+	UniquePositions int64  `json:"unique_positions"`
+}
+
+func DecodeManifest(data []byte) (InputManifest, error) {
+	var m InputManifest
+	if err := json.Unmarshal(data, &m, json.RejectUnknownMembers(true)); err != nil {
+		return InputManifest{}, errors.New("invalid input manifest JSON")
+	}
+	switch {
+	case m.SchemaVersion != 1:
+		return InputManifest{}, errors.New("unsupported schema_version")
+	case !validID(m.RunID):
+		return InputManifest{}, errors.New("invalid run_id")
+	case m.Source != "fixture" && m.Source != "mqtt":
+		return InputManifest{}, errors.New("invalid source")
+	case strings.TrimSpace(m.Timezone) == "":
+		return InputManifest{}, errors.New("missing timezone")
+	case len(m.Objects) == 0:
+		return InputManifest{}, errors.New("empty object list")
+	}
+
+	keys := make(map[string]bool, len(m.Objects))
+	for i, obj := range m.Objects {
+		sum, err := hex.DecodeString(obj.SHA256)
+		switch {
+		case !validRawKey(obj.Key) || keys[obj.Key]:
+			return InputManifest{}, fmt.Errorf("object %d: invalid or repeated key", i)
+		case !unixMillis(obj.AvailableMS):
+			return InputManifest{}, fmt.Errorf("object %d: invalid available_ms", i)
+		case err != nil || len(sum) != sha256.Size:
+			return InputManifest{}, fmt.Errorf("object %d: invalid sha256", i)
+		}
+		keys[obj.Key] = true
+	}
+
+	phones := make(map[string]bool, len(m.Expected))
+	for i, e := range m.Expected {
+		if !validID(e.PhoneID) || phones[e.PhoneID] || e.UniquePositions <= 0 {
+			return InputManifest{}, fmt.Errorf("invalid expectation %d", i)
+		}
+		phones[e.PhoneID] = true
+	}
+	return m, nil
+}
+
+func validRawKey(key string) bool {
+	if !fs.ValidPath(key) || strings.ContainsAny(key, "\\\x00\r\n") {
+		return false
+	}
+	tail, ok := strings.CutPrefix(key, "raw/positions/v1/ingest_date=")
+	if !ok {
+		return false
+	}
+	date, _, found := strings.Cut(tail, "/")
+	_, err := time.Parse(time.DateOnly, date)
+	return found && err == nil
+}

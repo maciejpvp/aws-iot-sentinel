@@ -1,0 +1,33 @@
+export CHECKPOINT_DISABLE := 1
+export GOTOOLCHAIN := local
+export AWS_EC2_METADATA_DISABLED := true
+
+TF := terraform -chdir=infra/envs/dev
+
+.PHONY: test bootstrap check-go check-terraform test-infra test-race
+
+test: check-go
+	@files=$$(gofmt -l .) && { test -z "$$files" || { echo "$$files"; exit 1; }; }
+	go mod tidy -diff
+	go vet ./...
+	go test ./...
+
+bootstrap: check-go check-terraform
+	go mod download
+	$(TF) init -backend=false -input=false -lockfile=readonly
+
+check-go:
+	@version=$$(awk '/^go / {print $$2}' go.mod); \
+	test "$$(go env GOVERSION)" = "go$$version" || { echo "Expected Go $$version"; exit 1; }
+
+check-terraform:
+	@version=$$(cat .terraform-version); \
+	test "$$(terraform version | head -n 1)" = "Terraform v$$version" || { echo "Expected Terraform $$version"; exit 1; }
+
+test-infra: check-terraform
+	terraform fmt -check -recursive infra
+	$(TF) validate
+	$(TF) test
+
+test-race: check-go
+	go test -race ./...

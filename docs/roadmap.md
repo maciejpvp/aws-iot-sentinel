@@ -2,16 +2,18 @@
 
 [Projekt](../README.md) · [Zasady kodu](engineering.md) · [Testy](testing.md) · [Usuwanie dev](terraform.md#usuwanie-dev)
 
-Na razie budujemy tylko **dev**. Każda faza ma sprawdzalny wynik. Od pierwszego wdrożenia na AWS częścią odbioru jest cykl **deploy → test → destroy → kontrola pozostałości**. Wszystkie dane stosu dev są tymczasowe. Poniższe zadania są planem, a nie potwierdzeniem wdrożenia.
+Na razie budujemy tylko **dev**. Każda faza ma sprawdzalny wynik. Od pierwszego wdrożenia na AWS częścią odbioru jest cykl **deploy → test → destroy → kontrola pozostałości**. Wszystkie dane stosu dev są tymczasowe.
 
 ## 1. Fundamenty projektu · Project Foundation
 
-- [ ] Utworzyć moduł Go i strukturę repozytorium według [planu pakietów](engineering.md). Przypiąć wersje narzędzi i zależności.
-- [ ] Przygotować Makefile, kontrolę formatowania, testy Go, walidację kontraktów i CI dla PR bez poświadczeń AWS.
-- [ ] Zdefiniować kontrakty telemetrii, manifestu i tabel v1 oraz małe syntetyczne przykłady.
-- [ ] Założyć root Terraform w `infra/envs/dev`, walidację konta i regionu, znaczniki własności stosu oraz testy planu dla zasad usuwania.
+- [x] Utworzyć moduł Go i strukturę repozytorium według [planu pakietów](engineering.md). Przypiąć wersje narzędzi i zależności.
+- [x] Przygotować Makefile, kontrolę formatowania, testy Go, walidację kontraktów i CI dla PR bez poświadczeń AWS.
+- [x] Zdefiniować kontrakty telemetrii, manifestu i tabel v1 oraz małe syntetyczne przykłady.
+- [x] Założyć root Terraform w `infra/envs/dev`, walidację konta i regionu, znaczniki własności stosu oraz testy planu dla zasad usuwania.
 
 **Odbiór.** Czysta kopia repozytorium po pobraniu zależności przechodzi testy lokalne i walidację Terraform. Żadne zasoby AWS nie są wymagane.
+
+**Wynik lokalny.** [Polecenia fazy 1](testing.md#powtarzalny-start-z-czystego-repozytorium) przeszły na czystej kopii bez poświadczeń AWS. Plan z atrapą sprawdza cel, identyfikator stosu i znaczniki sprzątania. Testy flag usuwania konkretnych zasobów oraz sprawdzenie pozostałości w AWS rozpoczną się w fazie 3.
 
 ## 2. Lokalny przepływ danych · Local Data Pipeline
 

@@ -1,0 +1,49 @@
+// Package telemetry reads Raw telemetry independently of its storage adapter.
+package telemetry
+
+import (
+	"bufio"
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+
+	v1 "github.com/maciejpvp/aws-iot-sentinel/contracts/v1"
+)
+
+// Bound memory even if a damaged object contains no line breaks.
+const maxRecordBytes = 128 * 1024
+
+// ReadRaw streams a non-empty NDJSON object. Every record must end with LF.
+func ReadRaw(r io.Reader, consume func(v1.Position) error) error {
+	reader := bufio.NewReaderSize(r, maxRecordBytes+1)
+	for n := 1; ; n++ {
+		line, err := reader.ReadSlice('\n')
+		if err == bufio.ErrBufferFull {
+			return fmt.Errorf("record %d: size limit exceeded", n)
+		}
+		if err == io.EOF {
+			switch {
+			case len(line) > 0:
+				return fmt.Errorf("record %d: missing final LF", n)
+			case n == 1:
+				return errors.New("empty raw object")
+			default:
+				return nil
+			}
+		}
+		if err != nil {
+			return fmt.Errorf("read record %d: %w", n, err)
+		}
+		if bytes.ContainsRune(line, '\r') {
+			return fmt.Errorf("record %d: unexpected CR", n)
+		}
+		p, err := v1.DecodePosition(line)
+		if err != nil {
+			return fmt.Errorf("record %d: %w", n, err)
+		}
+		if err := consume(p); err != nil {
+			return err
+		}
+	}
+}

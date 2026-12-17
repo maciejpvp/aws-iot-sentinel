@@ -1,0 +1,9 @@
+{
+  "schema_version": 1, "run_id": "r01", "source": "fixture",
+  "timezone": "America/New_York",
+  "objects": [
+    {"key": "raw/positions/v1/ingest_date=2026-03-03/b29a.ndjson",
+     "available_ms": 1772521200000, "sha256": "c57744ccc92de9b976e5f5abce177d796c3e518ac73e6f8705b6d9f657f0c040"}
+  ],
+  "expected": [{"phone_id": "p017", "unique_positions": 3}]
+}

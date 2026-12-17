@@ -1,10 +1,24 @@
 # aws-iot-sentinel · analiza mobilności na AWS
 
-**v0.7 · projekt infrastruktury · cold path · dokumentacja i pseudokod**
+**Phase 1 · Project Foundation · kontrakty v1 i testy lokalne**
 
 System przyjmuje pozycje GPS telefonów i rekonstruuje z historii w S3 ruch populacji, rutyny urządzeń i przewidywane kolejne miejsca. W demonstracji używamy syntetycznych telefonów i obserwacji w rzeczywistym układzie ulic OpenStreetMap. Przykładowy obszar to Nowy Jork. Dane OSM opisują geografię. Zachowania i relacje pochodzą z danych testowych.
 
 ![Dwie ścieżki wejścia do S3 i wspólna analiza](docs/flow.svg)
+
+## Start lokalny
+
+Zainstaluj Go w wersji z [go.mod](go.mod), Terraform w wersji z [.terraform-version](.terraform-version) i GNU Make. W katalogu głównym uruchom kolejno
+
+```sh
+make bootstrap
+make test
+make test-infra
+```
+
+Pierwsze polecenie pobiera dostawcę Terraform. Testy działają bez konta AWS, Dockera i emulatora. Na platformie z obsługą detektora wyścigów uruchom też `make test-race`.
+
+Obecnie można sprawdzić [kontrakty v1](docs/data.md), odczyt przykładowego NDJSON i plan dev z atrapą AWS. Root Terraform nie definiuje jeszcze zasobów. Następna faza obejmie zapis Clean do Parquet.
 
 ## Go i Terraform od pierwszego etapu
 

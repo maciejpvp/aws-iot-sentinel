@@ -1,0 +1,263 @@
+{
+  "schema_version": 1,
+  "partition_type": "string",
+  "tables": {
+    "raw.positions": {
+      "key": ["phone_id", "measured_ms"],
+      "partitions": ["ingest_date"],
+      "columns": [
+        { "name": "phone_id", "type": "string", "nullable": false },
+        { "name": "measured_ms", "type": "bigint", "nullable": false, "unit": "unix_ms" },
+        { "name": "lat_deg", "type": "double", "nullable": false, "unit": "degrees" },
+        { "name": "lon_deg", "type": "double", "nullable": false, "unit": "degrees" },
+        { "name": "accuracy_m", "type": "double", "nullable": false, "unit": "meters" }
+      ]
+    },
+    "clean.positions": {
+      "key": ["phone_id", "measured_ms"],
+      "partitions": ["run_id", "release_id", "event_date"],
+      "columns": [
+        { "name": "phone_id", "type": "string", "nullable": false },
+        { "name": "measured_ms", "type": "bigint", "nullable": false, "unit": "unix_ms" },
+        { "name": "lat_deg", "type": "double", "nullable": false, "unit": "degrees" },
+        { "name": "lon_deg", "type": "double", "nullable": false, "unit": "degrees" },
+        { "name": "accuracy_m", "type": "double", "nullable": false, "unit": "meters" },
+        { "name": "available_ms", "type": "bigint", "nullable": false, "unit": "unix_ms" },
+        { "name": "x_m", "type": "double", "nullable": false, "unit": "meters" },
+        { "name": "y_m", "type": "double", "nullable": false, "unit": "meters" },
+        { "name": "gap_s", "type": "double", "nullable": true, "unit": "seconds" },
+        { "name": "quality_flag", "type": "string", "nullable": false }
+      ]
+    },
+    "clean.reporting": {
+      "key": ["phone_id", "minute_ms"],
+      "partitions": ["run_id", "release_id"],
+      "columns": [
+        { "name": "phone_id", "type": "string", "nullable": false },
+        { "name": "minute_ms", "type": "bigint", "nullable": false, "unit": "unix_ms" },
+        { "name": "reports", "type": "bigint", "nullable": false },
+        { "name": "avg_accuracy_m", "type": "double", "nullable": true, "unit": "meters" },
+        { "name": "max_gap_s", "type": "double", "nullable": true, "unit": "seconds" }
+      ]
+    },
+    "features.visits": {
+      "key": ["visit_id"],
+      "partitions": ["run_id", "release_id"],
+      "columns": [
+        { "name": "visit_id", "type": "string", "nullable": false },
+        { "name": "phone_id", "type": "string", "nullable": false },
+        { "name": "start_ms", "type": "bigint", "nullable": false, "unit": "unix_ms" },
+        { "name": "end_ms", "type": "bigint", "nullable": true, "unit": "unix_ms" },
+        { "name": "place_id", "type": "string", "nullable": true },
+        { "name": "x_m", "type": "double", "nullable": false, "unit": "meters" },
+        { "name": "y_m", "type": "double", "nullable": false, "unit": "meters" },
+        { "name": "radius_p90_m", "type": "double", "nullable": false, "unit": "meters" },
+        { "name": "coverage", "type": "double", "nullable": false },
+        { "name": "is_open", "type": "boolean", "nullable": false }
+      ]
+    },
+    "features.places": {
+      "key": ["phone_id", "place_id", "as_of_date"],
+      "partitions": ["run_id", "release_id"],
+      "columns": [
+        { "name": "phone_id", "type": "string", "nullable": false },
+        { "name": "place_id", "type": "string", "nullable": false },
+        { "name": "as_of_date", "type": "date", "nullable": false, "unit": "local_date" },
+        { "name": "x_m", "type": "double", "nullable": false, "unit": "meters" },
+        { "name": "y_m", "type": "double", "nullable": false, "unit": "meters" },
+        { "name": "radius_p90_m", "type": "double", "nullable": false, "unit": "meters" },
+        { "name": "first_seen_ms", "type": "bigint", "nullable": false, "unit": "unix_ms" },
+        { "name": "last_seen_ms", "type": "bigint", "nullable": false, "unit": "unix_ms" },
+        { "name": "visit_days", "type": "bigint", "nullable": false },
+        { "name": "dwell_s", "type": "double", "nullable": false, "unit": "seconds" }
+      ]
+    },
+    "features.trips": {
+      "key": ["trip_id"],
+      "partitions": ["run_id", "release_id"],
+      "columns": [
+        { "name": "trip_id", "type": "string", "nullable": false },
+        { "name": "phone_id", "type": "string", "nullable": false },
+        { "name": "from_visit_id", "type": "string", "nullable": false },
+        { "name": "to_visit_id", "type": "string", "nullable": false },
+        { "name": "start_ms", "type": "bigint", "nullable": false, "unit": "unix_ms" },
+        { "name": "end_ms", "type": "bigint", "nullable": false, "unit": "unix_ms" },
+        { "name": "distance_m", "type": "double", "nullable": false, "unit": "meters" },
+        { "name": "coverage", "type": "double", "nullable": false },
+        { "name": "route_id", "type": "string", "nullable": true }
+      ]
+    },
+    "features.routes": {
+      "key": ["phone_id", "route_id", "as_of_date"],
+      "partitions": ["run_id", "release_id"],
+      "columns": [
+        { "name": "phone_id", "type": "string", "nullable": false },
+        { "name": "route_id", "type": "string", "nullable": false },
+        { "name": "as_of_date", "type": "date", "nullable": false, "unit": "local_date" },
+        { "name": "from_place_id", "type": "string", "nullable": false },
+        { "name": "to_place_id", "type": "string", "nullable": false },
+        { "name": "representative_trip_id", "type": "string", "nullable": false },
+        { "name": "trip_count", "type": "bigint", "nullable": false },
+        { "name": "distinct_days", "type": "bigint", "nullable": false },
+        { "name": "duration_p50_s", "type": "double", "nullable": false, "unit": "seconds" }
+      ]
+    },
+    "features.encounters": {
+      "key": ["encounter_id"],
+      "partitions": ["run_id", "release_id"],
+      "columns": [
+        { "name": "encounter_id", "type": "string", "nullable": false },
+        { "name": "phone_a", "type": "string", "nullable": false },
+        { "name": "phone_b", "type": "string", "nullable": false },
+        { "name": "start_ms", "type": "bigint", "nullable": false, "unit": "unix_ms" },
+        { "name": "end_ms", "type": "bigint", "nullable": false, "unit": "unix_ms" },
+        { "name": "kind", "type": "string", "nullable": false },
+        { "name": "median_distance_m", "type": "double", "nullable": false, "unit": "meters" },
+        { "name": "crowd_p50", "type": "double", "nullable": false },
+        { "name": "coverage", "type": "double", "nullable": false }
+      ]
+    },
+    "features.place_day": {
+      "key": ["phone_id", "place_id", "local_date"],
+      "partitions": ["run_id", "release_id"],
+      "columns": [
+        { "name": "phone_id", "type": "string", "nullable": false },
+        { "name": "place_id", "type": "string", "nullable": false },
+        { "name": "local_date", "type": "date", "nullable": false, "unit": "local_date" },
+        { "name": "dwell_s", "type": "double", "nullable": false, "unit": "seconds" },
+        { "name": "visits", "type": "bigint", "nullable": false },
+        { "name": "arrivals", "type": "bigint", "nullable": false },
+        { "name": "departures", "type": "bigint", "nullable": false },
+        { "name": "longest_stay_s", "type": "double", "nullable": false, "unit": "seconds" },
+        { "name": "observed_s", "type": "double", "nullable": false, "unit": "seconds" }
+      ]
+    },
+    "features.pair_day": {
+      "key": ["phone_a", "phone_b", "local_date"],
+      "partitions": ["run_id", "release_id"],
+      "columns": [
+        { "name": "phone_a", "type": "string", "nullable": false },
+        { "name": "phone_b", "type": "string", "nullable": false },
+        { "name": "local_date", "type": "date", "nullable": false, "unit": "local_date" },
+        { "name": "together_s", "type": "double", "nullable": false, "unit": "seconds" },
+        { "name": "moving_s", "type": "double", "nullable": false, "unit": "seconds" },
+        { "name": "stationary_s", "type": "double", "nullable": false, "unit": "seconds" },
+        { "name": "both_observed_s", "type": "double", "nullable": false, "unit": "seconds" },
+        { "name": "episodes", "type": "bigint", "nullable": false },
+        { "name": "context_count", "type": "bigint", "nullable": false }
+      ]
+    },
+    "profiles.daily": {
+      "key": ["phone_id", "as_of_date"],
+      "partitions": ["run_id", "release_id"],
+      "columns": [
+        { "name": "phone_id", "type": "string", "nullable": false },
+        { "name": "as_of_date", "type": "date", "nullable": false, "unit": "local_date" },
+        { "name": "first_motion_ms", "type": "bigint", "nullable": true, "unit": "unix_ms" },
+        { "name": "home_exit_ms", "type": "bigint", "nullable": true, "unit": "unix_ms" },
+        { "name": "exit_lower_ms", "type": "bigint", "nullable": true, "unit": "unix_ms" },
+        { "name": "exit_upper_ms", "type": "bigint", "nullable": true, "unit": "unix_ms" },
+        { "name": "return_ms", "type": "bigint", "nullable": true, "unit": "unix_ms" },
+        { "name": "observed_s", "type": "double", "nullable": false, "unit": "seconds" },
+        { "name": "coverage", "type": "double", "nullable": false },
+        { "name": "day_type", "type": "string", "nullable": false }
+      ]
+    },
+    "profiles.claims": {
+      "key": ["claim_id"],
+      "partitions": ["run_id", "release_id"],
+      "columns": [
+        { "name": "claim_id", "type": "string", "nullable": false },
+        { "name": "phone_id", "type": "string", "nullable": false },
+        { "name": "as_of_date", "type": "date", "nullable": false, "unit": "local_date" },
+        { "name": "kind", "type": "string", "nullable": false },
+        { "name": "candidate_id", "type": "string", "nullable": true },
+        { "name": "window_start", "type": "date", "nullable": false, "unit": "local_date" },
+        { "name": "window_end", "type": "date", "nullable": false, "unit": "local_date" },
+        { "name": "support_days", "type": "bigint", "nullable": false },
+        { "name": "eligible_days", "type": "bigint", "nullable": false },
+        { "name": "score", "type": "double", "nullable": true },
+        { "name": "status", "type": "string", "nullable": false },
+        { "name": "reason", "type": "string", "nullable": false }
+      ]
+    },
+    "profiles.evidence": {
+      "key": ["claim_id", "source_table", "source_id", "feature", "local_date"],
+      "partitions": ["run_id", "release_id"],
+      "columns": [
+        { "name": "claim_id", "type": "string", "nullable": false },
+        { "name": "source_table", "type": "string", "nullable": false },
+        { "name": "source_id", "type": "string", "nullable": false },
+        { "name": "feature", "type": "string", "nullable": false },
+        { "name": "local_date", "type": "date", "nullable": false, "unit": "local_date" },
+        { "name": "direction", "type": "string", "nullable": false },
+        { "name": "contribution", "type": "double", "nullable": false }
+      ]
+    },
+    "profiles.rhythm": {
+      "key": ["phone_id", "as_of_date", "day_type", "event"],
+      "partitions": ["run_id", "release_id"],
+      "columns": [
+        { "name": "phone_id", "type": "string", "nullable": false },
+        { "name": "as_of_date", "type": "date", "nullable": false, "unit": "local_date" },
+        { "name": "day_type", "type": "string", "nullable": false },
+        { "name": "event", "type": "string", "nullable": false },
+        { "name": "p10_min", "type": "int", "nullable": false, "unit": "minutes" },
+        { "name": "p50_min", "type": "int", "nullable": false, "unit": "minutes" },
+        { "name": "p90_min", "type": "int", "nullable": false, "unit": "minutes" },
+        { "name": "sample_days", "type": "bigint", "nullable": false },
+        { "name": "anchor_min", "type": "int", "nullable": false, "unit": "minutes" }
+      ]
+    },
+    "population.hourly": {
+      "key": ["cell_id", "hour_ms"],
+      "partitions": ["run_id", "release_id"],
+      "columns": [
+        { "name": "cell_id", "type": "string", "nullable": false },
+        { "name": "hour_ms", "type": "bigint", "nullable": false, "unit": "unix_ms" },
+        { "name": "unique_phones", "type": "bigint", "nullable": false },
+        { "name": "device_minutes", "type": "bigint", "nullable": false, "unit": "device_minutes" },
+        { "name": "observed_phones_in_area", "type": "bigint", "nullable": false }
+      ]
+    },
+    "population.flows": {
+      "key": ["hour_ms", "origin_cell_id", "destination_cell_id"],
+      "partitions": ["run_id", "release_id"],
+      "columns": [
+        { "name": "hour_ms", "type": "bigint", "nullable": false, "unit": "unix_ms" },
+        { "name": "origin_cell_id", "type": "string", "nullable": false },
+        { "name": "destination_cell_id", "type": "string", "nullable": false },
+        { "name": "trips", "type": "bigint", "nullable": false },
+        { "name": "unique_phones", "type": "bigint", "nullable": false }
+      ]
+    },
+    "predictions.next_place": {
+      "key": ["phone_id", "decision_ms", "model", "rank"],
+      "partitions": ["run_id", "release_id"],
+      "columns": [
+        { "name": "phone_id", "type": "string", "nullable": false },
+        { "name": "decision_ms", "type": "bigint", "nullable": false, "unit": "unix_ms" },
+        { "name": "model", "type": "string", "nullable": false },
+        { "name": "rank", "type": "bigint", "nullable": false },
+        { "name": "from_place_id", "type": "string", "nullable": true },
+        { "name": "candidate_id", "type": "string", "nullable": true },
+        { "name": "share", "type": "double", "nullable": true },
+        { "name": "sample_count", "type": "bigint", "nullable": false },
+        { "name": "status", "type": "string", "nullable": false }
+      ]
+    },
+    "predictions.activity": {
+      "key": ["cell_id", "hour_ms", "decision_ms", "model"],
+      "partitions": ["run_id", "release_id"],
+      "columns": [
+        { "name": "cell_id", "type": "string", "nullable": false },
+        { "name": "hour_ms", "type": "bigint", "nullable": false, "unit": "unix_ms" },
+        { "name": "decision_ms", "type": "bigint", "nullable": false, "unit": "unix_ms" },
+        { "name": "model", "type": "string", "nullable": false },
+        { "name": "predicted_device_minutes", "type": "double", "nullable": true, "unit": "device_minutes" },
+        { "name": "sample_hours", "type": "bigint", "nullable": false },
+        { "name": "status", "type": "string", "nullable": false }
+      ]
+    }
+  }
+}

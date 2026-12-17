@@ -2,7 +2,7 @@
 
 [Projekt](../README.md) · [Architektura AWS](architecture.md) · [Plan testów](testing.md) · [Terraform](terraform.md)
 
-**Decyzja projektowa.** AWS jest platformą docelową. Kod aplikacji piszemy w Go, infrastrukturę w Terraformie, a agregaty zbiorowe w SQL Atheny. Pierwszy działający przekrój ma działać na laptopie bez konta AWS. Tych samych reguł i kontraktów używamy w chmurze. Poniższe ścieżki i polecenia to plan implementacji.
+**Decyzja projektowa.** AWS jest platformą docelową. Kod aplikacji piszemy w Go, infrastrukturę w Terraformie, a agregaty zbiorowe w SQL Atheny. Pierwszy działający przekrój ma działać na laptopie bez konta AWS. Tych samych reguł i kontraktów używamy w chmurze. [Roadmapa](roadmap.md) wskazuje stan implementacji.
 
 ## Jeden właściciel każdej reguły
 
@@ -23,14 +23,14 @@ Jeden moduł Go i wspólny cykl wydania. Katalog twórz dopiero wraz z pierwszym
 
 ```text
 AGENTS.md                   zasady obowiązujące przy kolejnych zmianach
-go.mod, go.sum              przypięte zależności Go
+go.mod                      przypięta wersja Go, go.sum od pierwszej zewnętrznej zależności
 cmd/worker/                 punkt wejścia etapów clean, features, publish
 cmd/replay/                 narzędzie lokalne do odtwarzania zdarzeń i uruchamiania etapów
-internal/telemetry/         dekodowanie, walidacja i normalizacja próbek
+internal/telemetry/         odczyt NDJSON dekoderem kontraktu i normalizacja próbek
 internal/mobility/          reguły czasowe i przestrzenne, stan detekcji
 internal/jobs/              wykonanie zadania, konfiguracja i granice I/O
 internal/adapters/          pliki, S3 i integracje SDK dodawane w miarę potrzeb
-contracts/                  wersjonowane schematy wejść, wyników i tabel
+contracts/v1/               typy i dekodery wejść Go oraz specyfikacja kolumn w tables.json
 analytics/sql/              wspólne zapytania i oddzielne otoczki materializacji
 configs/                    parametry reguł i zestawów syntetycznych
 testdata/                   małe przykłady, zdarzenia, oczekiwane wyniki

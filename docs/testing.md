@@ -4,16 +4,20 @@
 
 ## Powtarzalny start z czystego repozytorium
 
-To kontrakt przyszłych poleceń. W fazie dokumentacji nie ma jeszcze Makefile ani wykonywalnych testów.
+W Phase 1 wykonaj `make bootstrap`, następnie `make test` i `make test-infra`. [Workflow PR](../.github/workflows/pr.yml) wykonuje te same polecenia i sprawdza wyścigi. Wersje narzędzi znajdziesz w [go.mod](../go.mod) i [.terraform-version](../.terraform-version). Obecnie kod Go korzysta wyłącznie z biblioteki standardowej.
 
-| Planowany cel | Wymagania | Sprawdzany wynik |
+| Dostępny cel | Wymagania | Sprawdzany wynik |
 |---|---|---|
-| `make bootstrap` | Dostęp do rejestrów przy pierwszym pobraniu | Wersje Go, Terraform, dostawców i obrazów zgodne z repozytorium |
-| `make test` | Go, bez Dockera i konta AWS | Jednostki, komponenty i kontrakty na małych danych |
+| `make bootstrap` | Go, Terraform i dostęp do rejestrów | Kontrola wersji, pobranie zależności, init bez backendu z blokadą tylko do odczytu |
+| `make test` | Go, bez Dockera i konta AWS | gofmt, go mod tidy -diff, go vet, testy Go i kontrakty v1 na małych danych |
+| `make test-race` | Go z obsługą race, cgo i kompilator C | Testy Go z wykrywaniem wyścigów |
+| `make test-infra` | Terraform po bootstrap | Formatowanie, walidacja i testy planu na atrapach |
+
+| Cel kolejnych faz | Wymagania | Sprawdzany wynik |
+|---|---|---|
 | `make replay` | Go i opis wejścia testowego | Uruchomienie wybranego etapu, raport i pliki w osobnym katalogu tymczasowym |
 | `make test-local` | Go i kontener Trino | Pełny przepływ lokalny od Raw po eksport, bez emulatorów usług AWS |
 | `make test-emulator` | Go i przypięta wersja AWS Emulator, bez konta AWS | Opcjonalna integracja adaptera S3 przez AWS SDK for Go v2 |
-| `make test-infra` | Terraform i zainstalowani dostawcy | Formatowanie, walidacja i testy planu na atrapach |
 | `make test-aws` | Jawny wybór konta dev, regionu i krótkotrwałej roli | Integracje usług na AWS, porównanie rezultatów i sprzątanie |
 
 Przypinamy toolchain Go, wersję CLI Terraform, zależności go.sum, wersje dostawców i digest obrazu Trino. Do obrazu workera dołączamy bazę stref czasowych potrzebną America/New_York. Czas systemowy testów jest stały lub wstrzyknięty. Próbki mają ziarno, oczekiwane wyniki i wersję schematu. Po pobraniu zależności zwykłe testy muszą przechodzić bez sieci zewnętrznej, konta AWS, ustawionego profilu i dostępu do metadanych instancji. Trino działa na sieci lokalnej testu.
@@ -79,6 +83,6 @@ Wynik testu z AWS Emulator nie zwalnia z powyższych kontroli w środowisku dev.
 
 ## CI i wdrożenia dev
 
-- **Każdy PR** przechodzi kontrolę formatowania, go vet, testy Go, kontrakty, integrację lokalną i testy Terraform bez poświadczeń. Testy współbieżności Go uruchamiamy także z wykrywaniem wyścigów na wspieranej platformie.
+- **Każdy PR** przechodzi kontrolę formatowania, go vet, testy Go, kontrakty i testy Terraform bez poświadczeń AWS. Testy Go uruchamiamy także z wykrywaniem wyścigów na wspieranej platformie. Integrację lokalną dołączymy wraz z implementacją przepływu.
 - **Przed wdrożeniem na dev** jawny workflow sprawdza konto i region dev względem dozwolonej listy, wdraża izolowany stos z zatwierdzonego planu i wykonuje mały zestaw AWS. Konto produkcyjne nie jest celem testów. Oddzielny test MQTT jest wymagany dla zmian wejścia i przed pierwszym pełnym wydaniem.
 - **Po teście** eksportujemy raport poza stos i wykonujemy [procedurę usuwania dev](terraform.md#usuwanie-dev), także po awarii. Pozostałe zasoby lub niepełna weryfikacja oznaczają błąd zadania CI. Oznaczenia właściciela i czasu wygaśnięcia pozwalają wykryć pozostałości. Pełne przebiegi 7 i 84 dni uruchamiamy oddzielnie od testów PR.

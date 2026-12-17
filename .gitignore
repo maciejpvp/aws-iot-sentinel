@@ -1,0 +1,37 @@
+# Local credentials and environment
+.env
+.env.*
+!.env.example
+.aws/
+*.pem
+*.key
+
+# Terraform local data, plans and state. Keep .terraform.lock.hcl.
+.terraform/
+*.tfstate*
+*.tfvars
+*.tfvars.json
+*.tfplan
+*.plan
+tfplan
+crash*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraformrc
+terraform.rc
+
+# Local builds, experiments and datasets
+/bin/
+/out/
+/data/
+/raw/
+/clean/
+/published/
+*.test
+coverage.*
+*.parquet
+*.ndjson
+!testdata/**/*.ndjson
+.DS_Store

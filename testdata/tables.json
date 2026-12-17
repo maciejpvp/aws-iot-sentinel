@@ -1,0 +1,187 @@
+{
+  "raw.positions": {
+    "phone_id": "p017",
+    "measured_ms": 1772452800000,
+    "lat_deg": 40.75036,
+    "lon_deg": -73.99,
+    "accuracy_m": 10
+  },
+  "clean.positions": {
+    "phone_id": "p017",
+    "measured_ms": 1772452800000,
+    "lat_deg": 40.75036,
+    "lon_deg": -73.99,
+    "accuracy_m": 10,
+    "available_ms": 1772521200000,
+    "x_m": 0,
+    "y_m": 40,
+    "gap_s": 15,
+    "quality_flag": "OK"
+  },
+  "clean.reporting": {
+    "phone_id": "p017",
+    "minute_ms": 1772452860000,
+    "reports": 0,
+    "avg_accuracy_m": null,
+    "max_gap_s": null
+  },
+  "features.visits": {
+    "visit_id": "V901",
+    "phone_id": "p017",
+    "start_ms": 1772416800000,
+    "end_ms": 1772452800000,
+    "place_id": "M3",
+    "x_m": 0,
+    "y_m": 0,
+    "radius_p90_m": 15.2,
+    "coverage": 0.98,
+    "is_open": false
+  },
+  "features.places": {
+    "phone_id": "p017",
+    "place_id": "M3",
+    "as_of_date": "2026-03-02",
+    "x_m": 0,
+    "y_m": 0,
+    "radius_p90_m": 18,
+    "first_seen_ms": 1772416800000,
+    "last_seen_ms": 1772452800000,
+    "visit_days": 1,
+    "dwell_s": 36000
+  },
+  "features.trips": {
+    "trip_id": "T901",
+    "phone_id": "p017",
+    "from_visit_id": "V901",
+    "to_visit_id": "V902",
+    "start_ms": 1772452800000,
+    "end_ms": 1772454600000,
+    "distance_m": 6410,
+    "coverage": 0.9667,
+    "route_id": "R2"
+  },
+  "features.routes": {
+    "phone_id": "p017",
+    "route_id": "R2",
+    "as_of_date": "2026-03-02",
+    "from_place_id": "M3",
+    "to_place_id": "M8",
+    "representative_trip_id": "T901",
+    "trip_count": 12,
+    "distinct_days": 12,
+    "duration_p50_s": 1800
+  },
+  "features.encounters": {
+    "encounter_id": "E44",
+    "phone_a": "p017",
+    "phone_b": "p042",
+    "start_ms": 1772453400000,
+    "end_ms": 1772453880000,
+    "kind": "moving",
+    "median_distance_m": 12.4,
+    "crowd_p50": 18,
+    "coverage": 0.9375
+  },
+  "features.place_day": {
+    "phone_id": "p017",
+    "place_id": "M3",
+    "local_date": "2026-03-02",
+    "dwell_s": 25200,
+    "visits": 1,
+    "arrivals": 0,
+    "departures": 1,
+    "longest_stay_s": 25200,
+    "observed_s": 25020
+  },
+  "features.pair_day": {
+    "phone_a": "p017",
+    "phone_b": "p042",
+    "local_date": "2026-03-02",
+    "together_s": 480,
+    "moving_s": 480,
+    "stationary_s": 0,
+    "both_observed_s": 3200,
+    "episodes": 1,
+    "context_count": 1
+  },
+  "profiles.daily": {
+    "phone_id": "p017",
+    "as_of_date": "2026-03-02",
+    "first_motion_ms": 1772452800000,
+    "home_exit_ms": 1772452800000,
+    "exit_lower_ms": null,
+    "exit_upper_ms": null,
+    "return_ms": null,
+    "observed_s": 82080,
+    "coverage": 0.95,
+    "day_type": "regular_shift"
+  },
+  "profiles.claims": {
+    "claim_id": "C17",
+    "phone_id": "p017",
+    "as_of_date": "2026-03-02",
+    "kind": "home",
+    "candidate_id": "M3",
+    "window_start": "2026-02-03",
+    "window_end": "2026-03-03",
+    "support_days": 19,
+    "eligible_days": 23,
+    "score": 0.8261,
+    "status": "stable",
+    "reason": "repeated_returns_and_long_stays"
+  },
+  "profiles.evidence": {
+    "claim_id": "C17",
+    "source_table": "features.visits",
+    "source_id": "V901",
+    "feature": "long_stay",
+    "local_date": "2026-03-02",
+    "direction": "supports",
+    "contribution": 0.01449275
+  },
+  "profiles.rhythm": {
+    "phone_id": "p017",
+    "as_of_date": "2026-03-02",
+    "day_type": "regular_shift",
+    "event": "home_exit",
+    "p10_min": 165,
+    "p50_min": 180,
+    "p90_min": 201,
+    "sample_days": 16,
+    "anchor_min": 240
+  },
+  "population.hourly": {
+    "cell_id": "C5",
+    "hour_ms": 1772452800000,
+    "unique_phones": 6,
+    "device_minutes": 98,
+    "observed_phones_in_area": 83
+  },
+  "population.flows": {
+    "hour_ms": 1772452800000,
+    "origin_cell_id": "C5",
+    "destination_cell_id": "C8",
+    "trips": 3,
+    "unique_phones": 3
+  },
+  "predictions.next_place": {
+    "phone_id": "p017",
+    "decision_ms": 1772453100000,
+    "model": "transitions-v1",
+    "rank": 0,
+    "from_place_id": "M3",
+    "candidate_id": null,
+    "share": null,
+    "sample_count": 3,
+    "status": "insufficient_data"
+  },
+  "predictions.activity": {
+    "cell_id": "C5",
+    "hour_ms": 1772452800000,
+    "decision_ms": 1772400000000,
+    "model": "median-v1",
+    "predicted_device_minutes": 95.5,
+    "sample_hours": 4,
+    "status": "ok"
+  }
+}

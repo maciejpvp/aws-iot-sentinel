@@ -25,7 +25,11 @@ Zaczynamy od najmniejszego stosu umożliwiającego odczyt danych Clean. Przy pie
 
 ## Kontrole bez tworzenia zasobów
 
-Kolejność dla przyszłego celu `make test-infra` po utworzeniu modułów.
+W Phase 1 [root dev](../infra/envs/dev/main.tf) wymaga pary `dev_target.account_id` i `dev_target.region`, identyfikatora `stack_id` oraz terminu `expires_at` w UTC. Dostawca ogranicza konto przez `allowed_account_ids` i ustawia wskazany region. Warunki końcowe źródeł danych blokują plan przy rozbieżności. Wartości w [testach](../infra/envs/dev/tests/dev.tftest.hcl) są syntetyczne. Wybór dozwolonej pary dla wdrożenia i oddzielna weryfikacja w workflow AWS pozostają do fazy 3.
+
+Test planu sprawdza komplet znaczników do identyfikacji i sprzątania stosu oraz odrzucenie błędnego celu, identyfikatora i terminu. `ExpiresAt` opisuje termin kontroli. Sam tag nie usuwa zasobów. Root nie zawiera jeszcze zasobów zarządzanych ani zdalnego backendu. Asercje flag usuwania i kontrolę pozostałości przez API dodajemy wraz z każdym typem zasobu.
+
+`make bootstrap` inicjalizuje root z `-backend=false -input=false -lockfile=readonly`. Po zmianie zależności powtórz ten krok. `make test-infra` uruchamia fmt, validate i test bez ponownego kontaktu z rejestrem. Dla kolejnych modułów stosujemy następujące kontrole.
 
 1. `terraform fmt -check -recursive` dla infra.
 2. Dla każdego roota i testowanego modułu wykonaj `terraform init -backend=false -input=false`, następnie [terraform validate](https://developer.hashicorp.com/terraform/cli/commands/validate). Inicjalizacja może pobierać moduły i dostawców, lecz nie wymaga skonfigurowania zdalnego stanu.
