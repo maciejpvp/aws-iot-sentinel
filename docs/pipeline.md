@@ -117,3 +117,9 @@ W fazie 2 [opis zadania](../testdata/control/r01/duplicate-job.json) łączy man
 Konsument czyta wyłącznie pliki wskazane w zatwierdzonym manifeście etapu. Worker zapisuje go po sprawdzeniu sum wejściowych, bilansu `raw_rows = clean_rows + duplicates` i oczekiwań. Nieudana próba może zostawić pliki w swoim prefiksie. Wznowienie korzysta z nowego `attempt_id`. Pełna publikacja wydania i przełączenie aktywnego wskaźnika pozostają zadaniami późniejszych faz.
 
 Przy pierwszym konflikcie worker zatrzymuje przetwarzanie. W przykładzie `control/r01/conflict/a01/quarantine.json` pole `records` zawiera `[{"object_index":0,"line":3},{"object_index":1,"line":1}]`. Indeksy obiektów liczymy od zera w manifeście wskazanym przez `input_sha256`, a numery wierszy od jednego. Surowe pozycje pozostają w Raw. Niezgodny schemat, zakres lub suma wejścia daje INVALID, a niezgodność oczekiwanej liczby pomiarów daje INCOMPLETE. Każdy z tych błędów blokuje zatwierdzenie.
+
+### Rejestracja zatwierdzonej próby w Glue
+
+W trybie S3 parametry `-database` i `-table` włączają rejestrację. Po utworzeniu manifestu worker pobiera opis tabeli Glue i [tworzy partycje](https://docs.aws.amazon.com/glue/latest/webapi/API_CreatePartition.html) z lokalizacjami katalogów wskazanej próby. Klucze w katalogu to kolejno `run_id`, `release_id` i `event_date`. Nie skanuj całego prefiksu Clean, bo może zawierać porzucone próby.
+
+Zapis manifestu i rejestracja w Glue są oddzielnymi operacjami. Błąd katalogu kończy zadanie błędem i blokuje przejście do Atheny. Po usunięciu przyczyny ponów tę samą komendę z `-register-only`. Worker sprawdza zgodność zlecenia i SHA-256 manifestu wejścia, po czym ponawia wyłącznie rejestrację. Istniejącą partycję akceptuje przy identycznej lokalizacji. Inna lokalizacja wymaga wyjaśnienia konfliktu.

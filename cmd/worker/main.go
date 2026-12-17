@@ -12,6 +12,7 @@ import (
 	_ "time/tzdata"
 
 	"github.com/aws/aws-sdk-go-v2/config"
+	"github.com/aws/aws-sdk-go-v2/service/glue"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 
 	"github.com/maciejpvp/aws-iot-sentinel/configs"
@@ -38,9 +39,16 @@ func run() error {
 	input := flag.String("input", "", "local input directory")
 	output := flag.String("output", "", "local output directory (default: new temporary directory)")
 	bucket := flag.String("bucket", "", "S3 bucket for input and output")
+	database := flag.String("database", "", "Glue database for committed Clean partitions")
+	table := flag.String("table", "", "Glue table for committed Clean partitions")
+	registerOnly := flag.Bool("register-only", false, "retry registration of the committed attempt")
 	shards := flag.Int("shards", 4, "internal shards per UTC date")
 	timeout := flag.Duration("timeout", 30*time.Minute, "job timeout")
 	flag.Parse()
+	catalogEnabled := *database != "" && *table != ""
+	if (*database == "") != (*table == "") || (catalogEnabled && *bucket == "") || (*registerOnly && !catalogEnabled) {
+		return jobs.ErrInvalid
+	}
 	if *jobKey == "" || *timeout <= 0 || flag.NArg() != 0 || (*input == "") == (*bucket == "") || (*bucket != "" && *output != "") {
 		flag.Usage()
 		return jobs.ErrInvalid
@@ -50,6 +58,7 @@ func run() error {
 	ctx, cancel := context.WithTimeout(base, *timeout)
 	defer cancel()
 	job := jobs.CleanJob{Rules: configs.Baseline(), Shards: *shards}
+	var catalog adapters.Catalog
 	if *bucket != "" {
 		cfg, err := config.LoadDefaultConfig(ctx, config.WithRetryMaxAttempts(3))
 		if err != nil {
@@ -58,6 +67,13 @@ func run() error {
 		client := s3.NewFromConfig(cfg)
 		if client.Options().BaseEndpoint != nil || cfg.Region == "" {
 			return jobs.ErrInvalid
+		}
+		if catalogEnabled {
+			g := glue.NewFromConfig(cfg)
+			if g.Options().BaseEndpoint != nil {
+				return jobs.ErrInvalid
+			}
+			catalog = adapters.Catalog{Client: g, Bucket: *bucket, Database: *database, Table: *table}
 		}
 		store := adapters.S3{Client: client, Bucket: *bucket}
 		job.Input, job.Output = store, store
@@ -85,11 +101,22 @@ func run() error {
 		fmt.Println("output:", *output)
 	}
 	start := time.Now()
-	m, err := job.Run(ctx, *jobKey)
+	execute := job.Run
+	if *registerOnly {
+		execute = job.Committed
+	}
+	m, err := execute(ctx, *jobKey)
 	fmt.Printf("stage=clean run_id=%q release_id=%q attempt_id=%q raw=%d clean=%d duplicates=%d low_accuracy=%d duration=%s\n",
 		m.RunID, m.ReleaseID, m.AttemptID, m.RawRows, m.CleanRows, m.Duplicates, m.LowAccuracy, time.Since(start))
 	if err == nil {
 		fmt.Println("manifest:", m.ManifestKey())
+		if catalogEnabled {
+			if err := catalog.Register(ctx, m); err != nil {
+				fmt.Fprintln(os.Stderr, "stage=register status=failed")
+				return err
+			}
+			fmt.Printf("stage=register partitions=%d\n", len(m.Partitions))
+		}
 	}
 	return err
 }

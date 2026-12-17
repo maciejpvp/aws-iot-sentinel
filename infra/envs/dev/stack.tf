@@ -1,0 +1,75 @@
+locals {
+  name = "iot-dev-${var.dev_target.account_id}-${var.dev_target.region}-${var.stack_id}"
+  full = var.repository_only ? 0 : 1
+}
+
+# The repository is the only resource needed to push the first immutable image.
+resource "aws_ecr_repository" "worker" {
+  name                 = local.name
+  force_delete         = true
+  image_tag_mutability = "IMMUTABLE"
+  encryption_configuration { encryption_type = "AES256" }
+  lifecycle {
+    precondition {
+      condition     = var.budget.estimated_usd > 0 && var.budget.estimated_usd <= var.budget.maximum_usd
+      error_message = "The estimated dev run must fit the approved budget."
+    }
+  }
+}
+
+data "aws_subnet" "dev" {
+  id = var.network.subnet_id
+  lifecycle {
+    postcondition {
+      condition     = self.available_ip_address_count > 0
+      error_message = "No free address for the Fargate task."
+    }
+  }
+}
+
+data "aws_security_group" "dev" {
+  id = var.network.security_group_id
+  lifecycle {
+    postcondition {
+      condition     = self.vpc_id == data.aws_subnet.dev.vpc_id
+      error_message = "The security group and subnet must belong to the same VPC."
+    }
+  }
+}
+
+module "lake" {
+  count      = local.full
+  source     = "../../modules/lake"
+  name       = local.name
+  account_id = var.dev_target.account_id
+}
+
+module "compute" {
+  count        = local.full
+  source       = "../../modules/compute"
+  name         = local.name
+  region       = var.dev_target.region
+  account_id   = var.dev_target.account_id
+  network      = var.network
+  bucket       = module.lake[0].buckets.data
+  database     = module.lake[0].database
+  table        = module.lake[0].table
+  repository   = aws_ecr_repository.worker.name
+  image_digest = var.image_digest
+}
+
+output "inventory" {
+  value = {
+    account_id     = var.dev_target.account_id
+    region         = var.dev_target.region
+    stack_id       = var.stack_id
+    repository     = aws_ecr_repository.worker.name
+    repository_url = aws_ecr_repository.worker.repository_url
+    buckets        = one(module.lake[*].buckets)
+    database       = one(module.lake[*].database)
+    table          = one(module.lake[*].table)
+    workgroup      = one(module.lake[*].workgroup)
+    batch          = one(module.compute[*])
+    image_digest   = var.image_digest
+  }
+}

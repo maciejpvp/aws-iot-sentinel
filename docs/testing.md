@@ -14,11 +14,13 @@ Wykonaj `make bootstrap`, następnie `make test` i `make test-infra`. [Workflow 
 | `make test-infra` | Terraform po bootstrap | Formatowanie, walidacja i testy planu na atrapach |
 | `make replay` | Go i opis wejścia testowego | Uruchomienie Clean, raport i pliki w osobnym katalogu tymczasowym |
 | `make test-emulator` | Go, Docker, curl i dostęp do rejestru przy budowie obrazu | Opcjonalna integracja adaptera S3 przez AWS SDK for Go v2 |
+| `bash tests/aws/guards.sh` | Bash i jq, bez konta AWS | Kontrola składni skryptów i odrzucania niebezpiecznych planów usuwania |
+| `make test-aws` | [Zatwierdzony cel dev](dev.md), AWS CLI v2, Docker, Bash, jq, Go i Terraform | Płatny cykl z porównaniem Clean i Atheny oraz usuwaniem zasobów |
+| `make cleanup-aws` | Ten sam cel, AWS CLI v2, Bash, jq i Terraform | Ponowienie usuwania i kontrola przez API |
 
 | Cel kolejnych faz | Wymagania | Sprawdzany wynik |
 |---|---|---|
 | `make test-local` | Go i kontener Trino | Pełny przepływ lokalny od Raw po eksport, bez emulatorów usług AWS |
-| `make test-aws` | Jawny wybór konta dev, regionu i krótkotrwałej roli | Integracje usług na AWS, porównanie rezultatów i sprzątanie |
 
 Przypinamy toolchain Go, wersję CLI Terraform, zależności go.sum, wersje dostawców i digest obrazu Trino. Do obrazu workera dołączamy bazę stref czasowych potrzebną America/New_York. Czas systemowy testów jest stały lub wstrzyknięty. Próbki mają ziarno, oczekiwane wyniki i wersję schematu. Po pobraniu zależności zwykłe testy muszą przechodzić bez sieci zewnętrznej, konta AWS, ustawionego profilu i dostępu do metadanych instancji. Trino działa na sieci lokalnej testu.
 
@@ -48,7 +50,7 @@ Dla własnego katalogu użyj `go run ./cmd/worker -input testdata -job control/r
 
 ## AWS Emulator
 
-Uruchom `make test-emulator` albo ręcznie uruchom workflow przez `workflow_dispatch`. Zwykły PR pomija emulator. [Dockerfile](../tests/emulator/Dockerfile) przypina wersję [AWS Emulator v1.0.1296](https://github.com/aws/aws-emulator/releases/tag/v1.0.1296) i obraz bazowy. [Skrypt](../tests/emulator/run.sh) otwiera losowy port tylko na 127.0.0.1, sprawdza gotowość przez HTTPS i kopiuje certyfikat oraz poświadczenia bieżącego procesu do prywatnego katalogu tymczasowego. Po zakończeniu usuwa katalog i kontener z danymi. Obraz może pozostać w lokalnej pamięci podręcznej Dockera.
+Uruchom `make test-emulator` albo ręcznie uruchom workflow `Pull request checks` przez `workflow_dispatch`. Zwykły PR pomija emulator. [Dockerfile](../tests/emulator/Dockerfile) przypina wersję [AWS Emulator v1.0.1296](https://github.com/aws/aws-emulator/releases/tag/v1.0.1296) i obraz bazowy. [Skrypt](../tests/emulator/run.sh) otwiera losowy port tylko na 127.0.0.1, sprawdza gotowość przez HTTPS i kopiuje certyfikat oraz poświadczenia bieżącego procesu do prywatnego katalogu tymczasowego. Po zakończeniu usuwa katalog i kontener z danymi. Obraz może pozostać w lokalnej pamięci podręcznej Dockera.
 
 Profil `emulator` w Go wymaga tych plików i jawnego lokalnego endpointu. Nie pobiera domyślnego profilu AWS. Telemetria emulatora jest wyłączona. Sposób instalacji opisuje [instrukcja AWS dla Dockera](https://docs.aws.amazon.com/emulator/latest/userguide/getting-started-docker.html).
 
@@ -96,6 +98,8 @@ Nie tworzymy fikcyjnej integracji S3 → Lambda. Po wdrożeniu w środowisku dev
 Wynik testu z AWS Emulator nie zwalnia z powyższych kontroli w środowisku dev.
 
 ## CI i wdrożenia dev
+
+[Workflow AWS](../.github/workflows/dev.yml) uruchamia wyłącznie ręcznie wybrany [cykl dev](dev.md) albo sprzątanie. Dla b29a [weryfikator](../tests/aws/main.go) porównuje bilans i skróty, uporządkowane wiersze z Parquet i [SELECT](../tests/aws/positions.sql), łącznie z pustym `gap_s`. Identyfikatory, znaczniki czasu i flagi muszą być identyczne. Dla reprezentacji zmiennoprzecinkowej w Athenie oraz współrzędnych projekcji między platformami tolerancja bezwzględna wynosi 10⁻⁶ w jednostce kolumny. Skrypt sprawdza nazwy i typy kolumn według specyfikacji v1.
 
 - **Każdy PR** przechodzi kontrolę formatowania, go vet, testy Go, kontrakty i testy Terraform bez poświadczeń AWS. Testy Go uruchamiamy także z wykrywaniem wyścigów na wspieranej platformie. Integrację lokalną dołączymy wraz z implementacją przepływu.
 - **Przed wdrożeniem na dev** jawny workflow sprawdza konto i region dev względem dozwolonej listy, wdraża izolowany stos z zatwierdzonego planu i wykonuje mały zestaw AWS. Konto produkcyjne nie jest celem testów. Oddzielny test MQTT jest wymagany dla zmian wejścia i przed pierwszym pełnym wydaniem.

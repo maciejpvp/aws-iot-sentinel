@@ -1,6 +1,6 @@
 # aws-iot-sentinel · analiza mobilności na AWS
 
-**Phase 2 · Local Data Pipeline · Raw NDJSON → Clean Parquet ZSTD**
+**Phase 3 · AWS Data Lake · implementacja gotowa do testu na dev**
 
 System przyjmuje pozycje GPS telefonów i rekonstruuje z historii w S3 ruch populacji, rutyny urządzeń i przewidywane kolejne miejsca. W demonstracji używamy syntetycznych telefonów i obserwacji w rzeczywistym układzie ulic OpenStreetMap. Przykładowy obszar to Nowy Jork. Dane OSM opisują geografię. Zachowania i relacje pochodzą z danych testowych.
 
@@ -19,11 +19,13 @@ make test-infra
 
 Pierwsze polecenie pobiera moduły Go i dostawcę Terraform. Powyższe polecenia działają bez konta AWS, Dockera i emulatora. Na platformie z obsługą detektora wyścigów uruchom też `make test-race`.
 
-`make replay` uruchamia [worker Clean](cmd/worker/main.go) na plikach. Wypisuje katalog tymczasowy i klucz manifestu z liczbą wierszy oraz sumami SHA-256. Dla b29a z powtórzeniem zobaczysz `raw=4 clean=3 duplicates=1`. [Pozostałe scenariusze](docs/testing.md#lokalny-przebieg-clean) obejmują konflikt, opóźnienie i zmianę czasu. Root Terraform nadal nie tworzy zasobów.
+`make replay` uruchamia [worker Clean](cmd/worker/main.go) na plikach. Wypisuje katalog tymczasowy i klucz manifestu z liczbą wierszy oraz sumami SHA-256. Dla b29a z powtórzeniem zobaczysz `raw=4 clean=3 duplicates=1`. [Pozostałe scenariusze](docs/testing.md#lokalny-przebieg-clean) obejmują konflikt, opóźnienie i zmianę czasu. Testy Terraform korzystają wyłącznie z atrap i planów.
 
 ## Go i Terraform od pierwszego etapu
 
-Etap Clean działa na plikach oraz z adapterem S3 przez AWS SDK for Go v2. Opcjonalny test `make test-emulator` uruchamia [AWS Emulator](docs/testing.md#aws-emulator) w Dockerze. W kolejnych fazach wdrożymy ten sam worker jako obraz kontenera w AWS Batch na Fargate. Zapytania SQL sprawdzimy lokalnie w Trino i na AWS w Athenie. Terraform definiuje środowisko i integracje.
+Etap Clean działa na plikach oraz z adapterem S3 przez AWS SDK for Go v2. Opcjonalny test `make test-emulator` uruchamia [AWS Emulator](docs/testing.md#aws-emulator) w Dockerze. Ten sam worker w [obrazie kontenera](Dockerfile) obsługuje AWS Batch na Fargate. Po zapisie manifestu Clean wskazuje w Glue partycje zatwierdzonej próby. Athena odczytuje Parquet i zapisuje wyniki w oddzielnym buckecie.
+
+**Test płatny** wymaga [jawnej konfiguracji dev](docs/dev.md). `make test-aws` tworzy stos, uruchamia próbkę b29a, porównuje wynik z lokalnym i usuwa zasoby. `make cleanup-aws` służy do ponowienia sprzątania. Pierwszy cykl i ponowne wdrożenie pod tym samym identyfikatorem czekają na weryfikację w AWS.
 
 ## Plan wdrożenia
 

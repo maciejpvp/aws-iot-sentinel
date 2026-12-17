@@ -64,31 +64,57 @@ func createJSON(ctx context.Context, dst Destination, key string, result any) er
 	return dst.Create(ctx, key, bytes.NewReader(data))
 }
 
-// Run commits exactly one stage manifest per release. An abandoned attempt
-// is never read by subsequent attempts or by consumers of the manifest.
-func (j CleanJob) Run(ctx context.Context, jobKey string) (v1.CleanManifest, error) {
+func (j CleanJob) prepare(ctx context.Context, jobKey string) (v1.CleanManifest, v1.InputManifest, error) {
 	var result v1.CleanManifest
 	if j.Shards < 1 || j.Shards > 256 || !v1.ValidObjectKey(jobKey) || !strings.HasPrefix(jobKey, "control/") {
-		return result, ErrInvalid
+		return result, v1.InputManifest{}, ErrInvalid
 	}
 	data, err := readControl(ctx, j.Input, jobKey)
 	if err != nil {
-		return result, err
+		return result, v1.InputManifest{}, err
 	}
 	req, err := v1.DecodeCleanRequest(data)
 	if err != nil || req.RulesVersion != j.Rules.Version {
-		return result, ErrInvalid
+		return result, v1.InputManifest{}, ErrInvalid
 	}
 	result.CleanRequest = req
 	data, err = readControl(ctx, j.Input, req.InputManifest)
 	if err != nil {
-		return result, err
+		return result, v1.InputManifest{}, err
 	}
 	m, err := v1.DecodeManifest(data)
 	if err != nil || m.RunID != req.RunID || m.Timezone != j.Rules.Timezone {
-		return result, ErrInvalid
+		return result, v1.InputManifest{}, ErrInvalid
 	}
 	result.InputSHA256 = fmt.Sprintf("%x", sha256.Sum256(data))
+	return result, m, nil
+}
+
+// Committed reopens an accepted S3 result for a catalog-only retry.
+func (j CleanJob) Committed(ctx context.Context, jobKey string) (v1.CleanManifest, error) {
+	want, _, err := j.prepare(ctx, jobKey)
+	if err != nil {
+		return want, err
+	}
+	data, err := readControl(ctx, j.Input, want.ManifestKey())
+	if err != nil {
+		return want, err
+	}
+	var got v1.CleanManifest
+	if err := json.Unmarshal(data, &got, json.RejectUnknownMembers(true)); err != nil || got.CleanRequest != want.CleanRequest || got.InputSHA256 != want.InputSHA256 {
+		return want, ErrInvalid
+	}
+	return got, nil
+}
+
+// Run commits exactly one stage manifest per release. An abandoned attempt
+// is never read by subsequent attempts or by consumers of the manifest.
+func (j CleanJob) Run(ctx context.Context, jobKey string) (v1.CleanManifest, error) {
+	result, m, err := j.prepare(ctx, jobKey)
+	if err != nil {
+		return result, err
+	}
+	req := result.CleanRequest
 	loc, err := time.LoadLocation(m.Timezone)
 	if err != nil {
 		return result, err

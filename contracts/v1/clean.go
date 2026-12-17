@@ -3,6 +3,7 @@ package v1
 import (
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 )
@@ -79,4 +80,9 @@ type Conflict struct {
 	SchemaVersion int         `json:"schema_version"`
 	InputSHA256   string      `json:"input_sha256"`
 	Records       []RecordRef `json:"records"`
+}
+
+func (r CleanRequest) PartitionKey(day string) string {
+	const key = "clean/positions/v1/run_id=%s/release_id=%s/attempt_id=%s/event_date=%s/part-00000.parquet"
+	return fmt.Sprintf(key, r.RunID, r.ReleaseID, r.AttemptID, day)
 }

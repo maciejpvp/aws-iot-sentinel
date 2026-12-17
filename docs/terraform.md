@@ -6,14 +6,14 @@ Terraform jest jedynym źródłem definicji infrastruktury AWS. Na razie tworzym
 
 ## Moduły według odpowiedzialności
 
-| Planowana ścieżka w infra/modules | Zasoby i wejścia | Wyjścia i sprawdzenia planu |
+| Moduł w infra/modules | Zasoby i wejścia | Wyjścia i sprawdzenia planu |
 |---|---|---|
 | lake | S3, prefiksy, retencja, szyfrowanie, katalog Glue, workgroup Athena | Lokalizacje i nazwy tabel, event_date w Clean, blokada publicznego dostępu, odrębne wyniki zapytań i truth |
-| compute | ECR, środowisko i kolejka Batch Fargate, definicja zadania, logi, istniejące podsieci i grupy bezpieczeństwa | ARN kolejki i definicji, obraz po digest, rozdzielone role wykonawcza i zadania, limity CPU, pamięci i czasu |
-| workflow | Step Functions Standard, role wywołań, integracje Athena i Batch, alarmy | ARN maszyny, powiązania z właściwą kolejką, obsługa błędów i zakończenie bez publikacji po awarii |
-| ingestion | Reguła IoT Core, uprawnienia urządzeń, Firehose, prefiks Raw i miejsce błędów | Temat, separator LF tylko w regule, bufor, brak konwersji, ograniczenie celu do Raw |
+| compute | Obraz ECR po digest, środowisko i kolejka Batch Fargate, definicja zadania, logi, istniejące podsieci i grupy bezpieczeństwa | Nazwa kolejki i ARN definicji, rozdzielone role wykonawcza i zadania, limity CPU, pamięci i czasu |
+| workflow (faza 5) | Step Functions Standard, role wywołań, integracje Athena i Batch, alarmy | ARN maszyny, powiązania z właściwą kolejką, obsługa błędów i zakończenie bez publikacji po awarii |
+| ingestion (faza 5) | Reguła IoT Core, uprawnienia urządzeń, Firehose, prefiks Raw i miejsce błędów | Temat, separator LF tylko w regule, bufor, brak konwersji, ograniczenie celu do Raw |
 
-Zaczynamy od najmniejszego stosu umożliwiającego odczyt danych Clean. Przy pierwszym wdrożeniu zakładamy repozytorium ECR przed rejestracją zadania, publikujemy obraz i podajemy jego digest jako wejście definicji zadania. Dla dev używamy osobnego repozytorium ECR należącego do stosu. Moduł wejścia MQTT można dołączyć po teście z gotowego jeziora. Nie tworzymy modułu dla każdej pojedynczej roli ani dla każdego bucketu. Konfiguracja urządzeń nie umieszcza prywatnych kluczy w stanie Terraform.
+Zaczynamy od najmniejszego stosu umożliwiającego odczyt danych Clean. Przy pierwszym wdrożeniu zakładamy repozytorium ECR przed rejestracją zadania, publikujemy obraz i podajemy jego digest jako wejście definicji zadania. Dlatego [root dev](../infra/envs/dev/stack.tf) utrzymuje ECR w tym samym stanie co moduły lake i compute. Pierwszy plan ma `repository_only=true`, drugi dołącza oba moduły. Unikamy selektywnego apply z `-target`. Moduł wejścia MQTT można dołączyć po teście z gotowego jeziora. Nie tworzymy modułu dla każdej pojedynczej roli ani dla każdego bucketu. Konfiguracja urządzeń nie umieszcza prywatnych kluczy w stanie Terraform.
 
 ## Reguły projektowania
 
@@ -25,9 +25,9 @@ Zaczynamy od najmniejszego stosu umożliwiającego odczyt danych Clean. Przy pie
 
 ## Kontrole bez tworzenia zasobów
 
-W Phase 1 [root dev](../infra/envs/dev/main.tf) wymaga pary `dev_target.account_id` i `dev_target.region`, identyfikatora `stack_id` oraz terminu `expires_at` w UTC. Dostawca ogranicza konto przez `allowed_account_ids` i ustawia wskazany region. Warunki końcowe źródeł danych blokują plan przy rozbieżności. Wartości w [testach](../infra/envs/dev/tests/dev.tftest.hcl) są syntetyczne. Wybór dozwolonej pary dla wdrożenia i oddzielna weryfikacja w workflow AWS pozostają do fazy 3.
+[Root dev](../infra/envs/dev/main.tf) wymaga zatwierdzonej pary konto–region, identyfikatora stosu, terminu kontroli UTC, sieci i budżetu. Dostawca ogranicza konto przez `allowed_account_ids`. Warunki końcowe źródeł danych blokują plan przy rozbieżności. [Testy](../infra/envs/dev/tests/) używają wartości syntetycznych. Sprawdzają znaczniki, oba etapy wdrożenia, limity, izolację danych, role i usuwalność zasobów.
 
-Test planu sprawdza komplet znaczników do identyfikacji i sprzątania stosu oraz odrzucenie błędnego celu, identyfikatora i terminu. `ExpiresAt` opisuje termin kontroli. Sam tag nie usuwa zasobów. Root nie zawiera jeszcze zasobów zarządzanych ani zdalnego backendu. Asercje flag usuwania i kontrolę pozostałości przez API dodajemy wraz z każdym typem zasobu.
+[Procedura AWS](dev.md) oddziela katalog roboczy Terraform od lokalnej walidacji. [Backend S3](../infra/envs/dev/backend.tf) wymaga istniejącego bucketu poza stosem. Klucz stanu i blokada są osobne dla każdej kombinacji konta, regionu i StackId. `ExpiresAt` opisuje termin kontroli. Sam tag nie usuwa zasobów.
 
 `make bootstrap` inicjalizuje root z `-backend=false -input=false -lockfile=readonly`. Po zmianie zależności powtórz ten krok. `make test-infra` uruchamia fmt, validate i test bez ponownego kontaktu z rejestrem. Dla kolejnych modułów stosujemy następujące kontrole.
 

@@ -104,6 +104,9 @@ func checkStorage(t *testing.T, ctx context.Context, store interface {
 				t.Fatalf("expected conflict, got %v", err)
 			}
 			assertMissing("control/r01/conflict/clean.json")
+			if _, err := job.Committed(ctx, jobKey); err == nil {
+				t.Fatal("accepted a failed attempt for registration")
+			}
 			var conflict v1.Conflict
 			quarantined := read(t, ctx, store, "control/r01/conflict/a01/quarantine.json")
 			want := []v1.RecordRef{{Object: 0, Line: 3}, {Object: 1, Line: 1}}
@@ -122,6 +125,23 @@ func checkStorage(t *testing.T, ctx context.Context, store interface {
 		}
 		key := "control/r01/duplicate/clean.json"
 		saved := read(t, ctx, store, key)
+		committed, err := job.Committed(ctx, jobKey)
+		if err != nil || !reflect.DeepEqual(committed, result) {
+			t.Fatal("cannot recover committed attempt for Glue registration")
+		}
+		other := committed.CleanRequest
+		other.AttemptID = "a02"
+		otherJob, err := json.Marshal(other)
+		if err != nil {
+			t.Fatal(err)
+		}
+		const retryKey = "control/r01/retry-job.json"
+		if err := store.Create(ctx, retryKey, bytes.NewReader(otherJob)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := job.Committed(ctx, retryKey); !errors.Is(err, jobs.ErrInvalid) {
+			t.Fatal("accepted a different attempt for registration")
+		}
 		var report v1.CleanManifest
 		if err := json.Unmarshal(saved, &report, json.RejectUnknownMembers(true)); err != nil || !reflect.DeepEqual(result, report) {
 			t.Fatal("incorrect committed manifest")

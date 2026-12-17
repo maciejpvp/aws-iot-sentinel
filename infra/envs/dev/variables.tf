@@ -23,8 +23,8 @@ variable "stack_id" {
   nullable    = false
 
   validation {
-    condition     = can(regex("^[a-z0-9]+(-[a-z0-9]+)*$", var.stack_id))
-    error_message = "Use lowercase letters, digits and internal hyphens for the stack ID."
+    condition     = length(var.stack_id) <= 12 && can(regex("^[a-z0-9]+(-[a-z0-9]+)*$", var.stack_id))
+    error_message = "Use at most 12 lowercase letters, digits and internal hyphens for the stack ID."
   }
 }
 
@@ -36,5 +36,39 @@ variable "expires_at" {
   validation {
     condition     = endswith(var.expires_at, "Z") && can(timecmp(var.expires_at, var.expires_at))
     error_message = "Expected an RFC 3339 timestamp in UTC ending in Z."
+  }
+}
+
+variable "network" {
+  type = object({
+    subnet_id         = string
+    security_group_id = string
+    assign_public_ip  = bool
+  })
+  nullable = false
+  validation {
+    condition     = can(regex("^subnet-([a-f0-9]{8}|[a-f0-9]{17})$", var.network.subnet_id)) && can(regex("^sg-([a-f0-9]{8}|[a-f0-9]{17})$", var.network.security_group_id)) && var.network.assign_public_ip != null
+    error_message = "Select an existing subnet, security group and explicit public IP mode."
+  }
+}
+
+variable "budget" {
+  type     = object({ maximum_usd = number, estimated_usd = number })
+  nullable = false
+}
+
+variable "repository_only" {
+  type     = bool
+  default  = false
+  nullable = false
+}
+
+variable "image_digest" {
+  type     = string
+  default  = ""
+  nullable = false
+  validation {
+    condition     = var.repository_only ? var.image_digest == "" : can(regex("^sha256:[a-f0-9]{64}$", var.image_digest))
+    error_message = "Only the initial repository plan can omit the worker digest."
   }
 }

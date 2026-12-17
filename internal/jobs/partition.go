@@ -30,8 +30,7 @@ type progress struct {
 func (j CleanJob) writeDay(ctx context.Context, s *spool, state *progress, ids []fragment) (v1.CleanPartition, error) {
 	m := state.result
 	day := time.Unix(ids[0].day*86400, 0).UTC().Format(time.DateOnly)
-	const key = "clean/positions/v1/run_id=%s/release_id=%s/attempt_id=%s/event_date=%s/part-00000.parquet"
-	part := v1.CleanPartition{EventDate: day, Key: fmt.Sprintf(key, m.RunID, m.ReleaseID, m.AttemptID, day)}
+	part := v1.CleanPartition{EventDate: day, Key: m.PartitionKey(day)}
 	f, err := os.CreateTemp(s.dir, "clean-*")
 	if err != nil {
 		return part, err

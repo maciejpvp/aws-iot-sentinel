@@ -42,3 +42,11 @@ replay: check-go
 
 test-emulator: check-go
 	sh tests/emulator/run.sh
+
+.PHONY: test-aws cleanup-aws
+
+test-aws: check-go check-terraform
+	bash tests/aws/dev.sh cycle
+
+cleanup-aws: check-terraform
+	bash tests/aws/dev.sh cleanup

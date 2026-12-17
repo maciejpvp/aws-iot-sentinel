@@ -1,0 +1,73 @@
+name: AWS dev cycle
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: "cycle/ACCOUNT/REGION/STACK or cleanup/ACCOUNT/REGION/STACK"
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sentinel-dev
+  cancel-in-progress: false
+
+jobs:
+  dev:
+    if: github.ref == 'refs/heads/main'
+    environment: dev
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      DEV_CONFIRM: ${{ inputs.confirmation }}
+      DEV_ACCOUNT_ID: ${{ vars.DEV_ACCOUNT_ID }}
+      DEV_REGION: ${{ vars.DEV_REGION }}
+      DEV_STACK_ID: ${{ vars.DEV_STACK_ID }}
+      DEV_ROLE_ARN: ${{ vars.DEV_ROLE_ARN }}
+      DEV_STATE_BUCKET: ${{ vars.DEV_STATE_BUCKET }}
+      DEV_NETWORK_JSON: ${{ vars.DEV_NETWORK_JSON }}
+      DEV_BUDGET_JSON: ${{ vars.DEV_BUDGET_JSON }}
+    steps:
+      - name: Check approved dev target
+        run: |
+          target="$DEV_ACCOUNT_ID/$DEV_REGION/$DEV_STACK_ID"
+          [[ -n "$DEV_ACCOUNT_ID" && -n "$DEV_REGION" && -n "$DEV_STACK_ID" ]]
+          [[ "$DEV_CONFIRM" == "cycle/$target" || "$DEV_CONFIRM" == "cleanup/$target" ]]
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - id: terraform
+        run: echo "version=$(cat .terraform-version)" >> "$GITHUB_OUTPUT"
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ steps.terraform.outputs.version }}
+          terraform_wrapper: false
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          aws-region: ${{ vars.DEV_REGION }}
+          role-to-assume: ${{ vars.DEV_ROLE_ARN }}
+          allowed-account-ids: ${{ vars.DEV_ACCOUNT_ID }}
+      - name: Run confirmed operation
+        run: |
+          if [[ "$DEV_CONFIRM" == cleanup/* ]]; then
+            make cleanup-aws
+          else
+            make test-aws
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: dev-report
+          path: out/dev/
+          retention-days: 7
+          if-no-files-found: warn

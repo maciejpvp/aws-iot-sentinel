@@ -13,7 +13,7 @@ Na razie budujemy tylko **dev**. Każda faza ma sprawdzalny wynik. Od pierwszego
 
 **Odbiór.** Czysta kopia repozytorium po pobraniu zależności przechodzi testy lokalne i walidację Terraform. Żadne zasoby AWS nie są wymagane.
 
-**Wynik lokalny.** [Polecenia fazy 1](testing.md#powtarzalny-start-z-czystego-repozytorium) przeszły na czystej kopii bez poświadczeń AWS. Plan z atrapą sprawdza cel, identyfikator stosu i znaczniki sprzątania. Testy flag usuwania konkretnych zasobów oraz sprawdzenie pozostałości w AWS rozpoczną się w fazie 3.
+**Wynik lokalny.** [Polecenia fazy 1](testing.md#powtarzalny-start-z-czystego-repozytorium) przeszły na czystej kopii bez poświadczeń AWS. Plan z atrapą sprawdza cel, identyfikator stosu i znaczniki sprzątania. Testy flag usuwania konkretnych zasobów i kontrola pozostałości należą do fazy 3.
 
 ## 2. Lokalny przepływ danych · Local Data Pipeline
 
@@ -28,12 +28,16 @@ Na razie budujemy tylko **dev**. Każda faza ma sprawdzalny wynik. Od pierwszego
 
 ## 3. Jezioro danych na AWS · AWS Data Lake
 
-- [ ] Skonfigurować stan Terraform dla dev, role IAM, S3, Glue Data Catalog, Athenę i izolowane wyniki zapytań.
+- [x] Zdefiniować backend Terraform dla dev, role IAM, prywatne S3, Glue Data Catalog, Athenę i izolowane wyniki zapytań.
+- [x] Przygotować obraz Clean, ECR, Batch Fargate i logi w Terraformie. Przetestować limity i flagi usuwania na planach z atrapami.
+- [x] Dodać rejestrację partycji w Go oraz [test dev](dev.md) z kontrolą celu, sieci, budżetu, wyników i sprzątaniem po błędzie.
 - [ ] Wdrożyć ECR, AWS Batch na Fargate oraz jawnie zarządzane grupy logów CloudWatch. Sprawdzić dostęp sieciowy i budżet przed wdrożeniem.
 - [ ] Uruchomić ten sam worker na danych testowych w S3 i sprawdzić odczyt Parquet w Athenie.
-- [ ] Wykonać pierwszy test usuwania niepustego stosu zgodnie z [procedurą dev](terraform.md#usuwanie-dev).
+- [ ] Wykonać pierwszy test usuwania niepustego stosu zgodnie z [procedurą dev](terraform.md#usuwanie-dev). Sprawdzić pozostałości przez API i powtórzyć cykl pod tym samym identyfikatorem.
 
 **Odbiór.** Wyniki odpowiadają fazie 2. Po usunięciu stosu można ponownie wdrożyć go pod tą samą nazwą bez ręcznego opróżniania bucketów i repozytoriów.
+
+**Wynik lokalny.** Obraz linux/amd64 i test adaptera S3 w AWS Emulator potwierdziły 4 → 3. Testy z atrapami obejmują rejestrację i ponowienie w Glue, porównanie wyniku Atheny oraz odrzucanie niebezpiecznych planów usuwania. Odbiór AWS jest otwarty.
 
 ## 4. Analityka · Analytics Engine
 
