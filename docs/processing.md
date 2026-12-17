@@ -82,6 +82,18 @@ Przykład wizyty trwającej 10 godzin. Punkt o 07:00 jest już 40,0 m od środka
 }
 ```
 
+### Pierwsza implementacja wizyt i miejsc
+
+[VisitJob](../internal/jobs/visits.go) przyjmuje klucz manifestu Clean, datę lokalną, źródło danych oraz [parametry baseline-01](../configs/mobility.go). Odtwarza jedną migawkę z dostępnej historii wydania. Czyta w kolejności UTC wyłącznie partycje wskazane przez manifest, do ostatniej daty UTC przecinającej wybrany dzień. Sprawdza SHA-256, liczbę wierszy i schemat przed detekcją. Każdą partycję pobiera do osobnego pliku tymczasowego na czas odczytu porcjami. Błąd blokuje zwrócenie całej migawki.
+
+[Detektor Go](../internal/mobility/visits.go) utrzymuje odrębny stan dla każdego telefonu. Używa współrzędnych w metrach obliczonych przez Clean. Odstępy liczy ponownie po filtrze dostępności i dokładności, bo niewidoczna próbka nie może skracać luki. W pierwszej wersji dokładność działa jako próg dopuszczenia. Każdy dopuszczony pomiar ma równą wagę. W najkrótszym końcowym oknie obejmującym co najmniej 300 s środek wyznaczają mediany x i y. Promień p90 to odległość o pozycji ⌈0,9 × n⌉ w uporządkowanym zbiorze. Środek i rozrzut okna zostają przy wizycie.
+
+Identyfikator wizyty wynika z telefonu i początku postoju. Otwarta wizyta ma pusty koniec oraz miejsce. Pokrycie liczymy po minutach przecinających przedział wizyty, dla otwartej do ostatniej wiarygodnej próbki włącznie. Przy luce zachowujemy koniec obserwowanego fragmentu oraz osobną informację o niepewności wyjścia. Po potwierdzeniu wyjścia sprawdzamy, czy próbki z okresu potwierdzenia rozpoczynają kolejny postój.
+
+[Grupy miejsc](../internal/mobility/places.go) powstają z zamkniętych wizyt. Przy równej odległości wybieramy starszą grupę. Każda wizyta wnosi jeden środek do mediany. Liczymy różne daty lokalne przecinające przedział pobytu z wyłączeniem jego końca. Powtarzalność wynika z liczby dni, więc przekroczenie progu zachowuje identyfikator miejsca. [Typy Parquet v1](../contracts/v1/visits.go) realizują istniejące definicje `features.visits` i `features.places`.
+
+Migawka jest obecnie wynikiem w pamięci. [Test](testing.md#wizyty-i-miejsca) sprawdza też zapis i odczyt obu tabel Parquet. Pełny etap features będzie potrzebował trwałego stanu i obsługi korekt, żeby przy kolejnych odcięciach uniknąć wielokrotnego odczytu całej historii.
+
 ## 2.3 · Go w AWS Batch — przejazd i wariant trasy
 
 **Wejście** kolejne wizyty i punkty pomiędzy nimi. **Wyjście** features.trips i features.routes. M3 i M8 są na tym etapie wyłącznie grupami wizyt.
@@ -211,3 +223,11 @@ Przykład jednego wiersza dowodowego. Dla V901 przypisujemy głos za długi poby
 | Współobecność | Pokaż liczbę tygodni i dni, współobecność na godzinę wspólnych obserwacji oraz zmianę wyniku po wyłączeniu zatłoczonych epizodów. | Zerowe wspólne pokrycie oznacza null. Przy małej próbie pokaż epizody bez oceny powtarzalności. |
 
 [Dalej — od profilu C17 do punktów GPS w dashboardzie](publication.md)
+
+## Lokalny przebieg fazy 4
+
+[FeaturesJob](../internal/jobs/features.go) łączy wizyty, przejazdy, warianty i epizody we wspólnym kodzie Go. Korzysta z tych samych interfejsów co Clean. Dla każdej uporządkowanej pary miejsc porównuje linie co 50 m dyskretną odległością Frécheta. Ogranicza kandydatów odległością końców i zachowuje pierwszy reprezentatywny przejazd wariantu. Współobecność korzysta z siatki 50 m i interpolacji do 45 s. Próbki potrzebne do porównania urządzeń mieszczą się obecnie w pamięci. Przed zwiększeniem skali trzeba zmierzyć szczyt pamięci i wprowadzić przetwarzanie w mniejszych oknach z zachowaniem stanu.
+
+[Zapytania](../analytics/sql/) pracują na jednym wydaniu. Lokalna otoczka tworzy w Trino osobny katalog Hive z Parquet i zapisuje wyniki techniczne w JSONL. W AWS odpowiednia otoczka musi wskazywać widoki ograniczone do wydania w Glue. Nie przenosimy algorytmów SQL do Go. Chwila decyzji uwzględnia dostępność wcześniej zaobserwowanego prefiksu. Za dostępny historyczny cel uznajemy miejsce przypisane po zamknięciu jego wizyty. To konserwatywny wariant prognozy. Model otrzymuje wyłącznie wcześniej rozpoznane cele, a ocena korzysta z następnej rozpoznanej wizyty. Zestaw demonstracyjny używa uporządkowanych dostaw. Obsługa korekt w kolejnych wydaniach pozostaje otwarta.
+
+[Próbka lokalna](../internal/demo/fixture.go) obejmuje 26 telefonów i 30 dni od 2 lutego 2026 w Nowym Jorku. Ziarno 42, pomiary co 15 s w ruchu i co 30 s na postoju, dostawy co pięć minut. To mniejszy scenariusz do testowania całej ścieżki. Raport obejmuje ostatnich siedem dni. Wyniki na powtarzalnych trasach testowych nie mierzą trafności dla rzeczywistej populacji. Geometria pochodzi z [lokalnego wyciągu OSM](../testdata/nyc/README.md).

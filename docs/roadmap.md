@@ -41,12 +41,19 @@ Na razie budujemy tylko **dev**. Każda faza ma sprawdzalny wynik. Od pierwszego
 
 ## 4. Analityka · Analytics Engine
 
-- [ ] Zaimplementować w Go postoje, grupowanie miejsc, przejazdy i epizody współobecności.
-- [ ] Utworzyć wspólne zapytania SQL dla Trino i Atheny dotyczące profili, aktywności populacji i prognoz.
-- [ ] Dodać ocenę chronologiczną, modele bazowe oraz test braku wpływu przyszłych obserwacji na wcześniejsze decyzje.
+- [x] Zaimplementować w Go wykrywanie postojów i grupowanie miejsc telefonu. Odtworzyć migawkę na moment zamknięcia dnia z zatwierdzonych partycji Clean.
+- [x] Zaimplementować przejazdy, warianty tras i epizody współobecności.
+- [x] Połączyć detektory w zadanie features z zapisem Parquet i odtwarzaniem historii wydania.
+- [ ] Dodać trwały stan między dniami i selektywne odtwarzanie korekt po spóźnionej dostawie.
+- [x] Utworzyć wspólne SELECT dotyczące profili, aktywności populacji i prognoz. Sprawdzić je lokalnie w Trino.
+- [ ] Sprawdzić w Athenie zapytania i zgodność wyników. Uzupełnić profil zmian między oknami 28 dni.
+- [x] Dodać modele bazowe i ocenę chronologiczną dla lokalnego przebiegu. Sprawdzić niezmienność prognoz celu po odcięciu ostatniej doby.
+- [ ] Przeprowadzić pełną ocenę z podziałem 8 + 2 + 2 tygodnie.
 - [ ] Wyeksportować profile, dowody i prognozy zgodnie z [kontraktem publikacji](publication.md).
 
 **Odbiór.** Ten sam syntetyczny zestaw przechodzi od Raw do wydania lokalnie i na dev. Porównanie obejmuje klucze, wyniki, pokrycie i odwołania do dowodów.
+
+**Wynik cząstkowy.** [Test lokalny](testing.md#wizyty-i-miejsca) potwierdził jedną wizytę przez północ, stabilne identyfikatory, odcięcie dostępności oraz zgodność przy zmianie kolejności obiektów i liczby fragmentów. Odbiór AWS z fazy 3 pozostaje otwarty.
 
 ## 5. Integracja usług · Full AWS Integration
 

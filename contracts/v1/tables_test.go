@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/parquet-go/parquet-go"
 )
 
 type column struct {
@@ -128,4 +130,27 @@ func matchesType(c column, value jsontext.Value) bool {
 		return err == nil
 	}
 	return true
+}
+
+func TestFeatureParquetSchemas(t *testing.T) {
+	var spec struct {
+		Tables map[string]table `json:"tables"`
+	}
+	if err := json.Unmarshal(readFile(t, "tables.json"), &spec); err != nil {
+		t.Fatal(err)
+	}
+	types := map[string]string{"bigint": "INT(64,true)", "string": "STRING", "double": "DOUBLE", "boolean": "BOOLEAN", "date": "DATE"}
+	for name, row := range map[string]any{"features.visits": Visit{}, "features.places": Place{}, "features.trips": Trip{}, "features.routes": Route{}, "features.encounters": Encounter{}} {
+		columns := spec.Tables[name].Columns
+		fields := parquet.SchemaOf(row).Fields()
+		if len(columns) != len(fields) {
+			t.Fatalf("%s: wrong column count", name)
+		}
+		for i, c := range columns {
+			f := fields[i]
+			if f.Name() != c.Name || c.Nullable == nil || f.Optional() != *c.Nullable || f.Type().String() != types[c.Type] {
+				t.Errorf("%s: unexpected Parquet column %s (%s)", name, f.Name(), f.Type())
+			}
+		}
+	}
 }

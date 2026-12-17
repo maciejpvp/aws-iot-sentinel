@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"path"
-	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/glue"
@@ -27,17 +26,8 @@ type Catalog struct {
 
 // Register only indexes the winning attempt. Never retarget an existing partition.
 func (c Catalog) Register(ctx context.Context, m v1.CleanManifest) error {
-	var rows int64
-	previous := ""
-	for _, p := range m.Partitions {
-		if _, err := time.Parse(time.DateOnly, p.EventDate); err != nil || p.EventDate <= previous || p.Rows <= 0 || p.Key != m.PartitionKey(p.EventDate) {
-			return errors.New("invalid Clean partition")
-		}
-		previous = p.EventDate
-		rows += p.Rows
-	}
-	if m.SchemaVersion != 1 || rows == 0 || rows != m.CleanRows || rows+m.Duplicates != m.RawRows {
-		return errors.New("invalid Clean manifest")
+	if err := m.ValidatePartitions(); err != nil {
+		return err
 	}
 
 	result, err := c.Client.GetTable(ctx, &glue.GetTableInput{DatabaseName: &c.Database, Name: &c.Table})

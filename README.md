@@ -1,6 +1,6 @@
 # aws-iot-sentinel · analiza mobilności na AWS
 
-**Phase 3 · AWS Data Lake · implementacja gotowa do testu na dev**
+**Phase 4 · Analytics Engine · pierwsze lokalne testy wizyt i miejsc**
 
 System przyjmuje pozycje GPS telefonów i rekonstruuje z historii w S3 ruch populacji, rutyny urządzeń i przewidywane kolejne miejsca. W demonstracji używamy syntetycznych telefonów i obserwacji w rzeczywistym układzie ulic OpenStreetMap. Przykładowy obszar to Nowy Jork. Dane OSM opisują geografię. Zachowania i relacje pochodzą z danych testowych.
 
@@ -20,6 +20,8 @@ make test-infra
 Pierwsze polecenie pobiera moduły Go i dostawcę Terraform. Powyższe polecenia działają bez konta AWS, Dockera i emulatora. Na platformie z obsługą detektora wyścigów uruchom też `make test-race`.
 
 `make replay` uruchamia [worker Clean](cmd/worker/main.go) na plikach. Wypisuje katalog tymczasowy i klucz manifestu z liczbą wierszy oraz sumami SHA-256. Dla b29a z powtórzeniem zobaczysz `raw=4 clean=3 duplicates=1`. [Pozostałe scenariusze](docs/testing.md#lokalny-przebieg-clean) obejmują konflikt, opóźnienie i zmianę czasu. Testy Terraform korzystają wyłącznie z atrap i planów.
+
+[Test wizyt i miejsc](docs/testing.md#wizyty-i-miejsca) przechodzi od syntetycznego Raw przez Clean Parquet do dwóch migawek historii telefonu. Sprawdza wizytę przez północ i przerwę w pomiarach. Uruchom go osobno poleceniem `go test -count=1 -run '^TestVisitReplay$' -v ./tests/integration`. Samo `make replay` nadal kończy się na Clean.
 
 ## Go i Terraform od pierwszego etapu
 

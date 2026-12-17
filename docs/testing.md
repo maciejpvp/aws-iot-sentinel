@@ -48,6 +48,19 @@ Dla własnego katalogu użyj `go run ./cmd/worker -input testdata -job control/r
 
 [Testy integracyjne](../tests/integration) sprawdzają typy i kompresję zapisanych kolumn, SHA-256, kolejność obiektów, różną liczbę fragmentów, granice doby i najwcześniejszą dostępność. Obejmują też anulowanie, awarię przed zatwierdzeniem i ponowienie. Przy porównaniu projekcji na przykładzie b29a tolerujemy 1 µm w punkcie początkowym i do 2 cm dla zaokrąglonych odległości.
 
+## Wizyty i miejsca
+
+Uruchom bez AWS i Dockera
+
+```sh
+go test -count=1 ./internal/mobility
+go test -count=1 -run '^TestVisitReplay$' -v ./tests/integration
+```
+
+[Scenariusz](../tests/integration/visits_test.go) generuje dwa telefony. Pierwszy pozostaje w miejscu od 21:00 do 07:00 w Nowym Jorku. Po pierwszej dobie wizyta jest otwarta. Po drugiej ma ten sam identyfikator, 36 000 s pobytu i potwierdzenie wyjścia o 07:05. Drugi telefon przekracza północ UTC, a czterominutowa luka przerywa obserwację. Test wprowadza również spóźniony pomiar, zmienia kolejność obiektów i liczbę fragmentów Clean, sprawdza odczyt tabel Parquet i odrzucenie uszkodzonej partycji.
+
+Testy pakietu obejmują progi czasu, promienia, dokładności, granice odcięcia, zmianę czasu w obu kierunkach, powrót przed potwierdzeniem wyjścia i grupowanie miejsc po różnych dniach. Polecenie `make test` obejmuje oba zestawy.
+
 ## AWS Emulator
 
 Uruchom `make test-emulator` albo ręcznie uruchom workflow `Pull request checks` przez `workflow_dispatch`. Zwykły PR pomija emulator. [Dockerfile](../tests/emulator/Dockerfile) przypina wersję [AWS Emulator v1.0.1296](https://github.com/aws/aws-emulator/releases/tag/v1.0.1296) i obraz bazowy. [Skrypt](../tests/emulator/run.sh) otwiera losowy port tylko na 127.0.0.1, sprawdza gotowość przez HTTPS i kopiuje certyfikat oraz poświadczenia bieżącego procesu do prywatnego katalogu tymczasowego. Po zakończeniu usuwa katalog i kontener z danymi. Obraz może pozostać w lokalnej pamięci podręcznej Dockera.
