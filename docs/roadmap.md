@@ -72,10 +72,10 @@ Na razie budujemy tylko **dev**. Każda faza ma sprawdzalny wynik. Od pierwszego
 
 - [x] Wyświetlić na podkładzie OpenStreetMap oś czasu, zagęszczenie populacji i prognozy.
 - [x] Powiązać profile syntetycznych urządzeń z trasami, niepewnością GPS i dowodami. Umożliwić opcjonalne porównanie z truth.
-- [x] Przenieść interfejs do Reacta i TypeScriptu. Zastosować Tailwind CSS i komponenty shadcn/ui w stylistyce Laytrace. Zachować pojedynczy HTML offline.
+- [x] Przenieść interfejs do Reacta i TypeScriptu. Zastosować Tailwind CSS i komponenty shadcn/ui w stylistyce Laytrace. Uruchomić React przez Vite z REST API w Go i stałym układem panelu oraz mapy.
 - [x] Czytać opublikowane wycinki bez poświadczeń AWS w przeglądarce. Jeśli dojdą zasoby hostingu, objąć je tym samym cyklem usuwania dev.
 
-**Odbiór lokalny.** [Dashboard](../dashboard/) działa offline jako pojedynczy HTML z [wydaniem](publication.md#dashboard-offline) wskazanym przez `out/active`. Sprawdzono przejście od strefy do telefonu i próbek GPS w przeglądarce bez sieci. Nie dodano zasobów hostingu. Pobranie wydania z AWS i weryfikacja po usunięciu dev pozostają do sprawdzenia przy odbiorze AWS.
+**Odbiór lokalny.** [Dashboard](../dashboard/) korzysta z [REST API i wydania](publication.md#dashboard-i-rest-api) wskazanym przez `out/active`. Sprawdzono przejście od strefy do telefonu i próbek GPS przez lokalny serwer. Nie dodano zasobów hostingu. Pobranie wydania z AWS i weryfikacja po usunięciu dev pozostają do sprawdzenia przy odbiorze AWS.
 
 ## Dalszy plan · graf współobecności
 

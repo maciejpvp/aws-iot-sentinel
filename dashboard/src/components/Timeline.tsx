@@ -97,7 +97,7 @@ export function Timeline({ d }: { d: Dashboard }) {
             · {d.mode === 'device' ? d.phone.id : phones.length + ' urządzeń'}
           </span>
         </span>
-        <div className="flex gap-5 max-[760px]:hidden">
+        <div key={d.mode} className="reveal flex w-80 justify-center gap-5 max-[760px]:hidden">
           {legends[d.mode].map(([label, style]) => (
             <span key={label} className="flex items-center gap-2">
               <span className={style} />
@@ -109,11 +109,11 @@ export function Timeline({ d }: { d: Dashboard }) {
           <Button variant="ghost" size="icon-xs" aria-label="Pomniejsz" onClick={() => d.zoom(1 / 1.5)}>
             <Minus />
           </Button>
-          <span className="min-w-10 text-center">{Math.round(d.camera.z * 100)}%</span>
+          <span className="w-11 text-center">{Math.round(d.camera.z * 100)}%</span>
           <Button variant="ghost" size="icon-xs" aria-label="Powiększ" onClick={() => d.zoom(1.5)}>
             <Plus />
           </Button>
-          <Button variant="ghost" size="xs" title="Pokaż cały obszar" onClick={() => d.setCamera(initial)}>
+          <Button variant="ghost" size="xs" title="Pokaż cały obszar" onClick={() => d.moveTo(initial)}>
             <Scan />
             Dopasuj
           </Button>

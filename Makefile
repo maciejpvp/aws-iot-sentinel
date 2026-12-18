@@ -65,6 +65,7 @@ test-dashboard: dashboard/node_modules/.package-lock.json
 	npm --prefix dashboard test
 	npm --prefix dashboard run build
 
-dashboard: check-go test-dashboard
+dashboard: check-go dashboard/node_modules/.package-lock.json
 	@test -f out/active || $(MAKE) test-local
-	go run ./dashboard
+	go build -o bin/dashboard-api ./cmd/dashboard-api
+	bash dashboard/dev.sh

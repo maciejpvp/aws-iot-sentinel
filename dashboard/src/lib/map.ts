@@ -32,10 +32,10 @@ export type Scene = {
   cell: string | null
 }
 
-export function viewport(camera: Camera, W: number, H: number, dark: boolean, offset: number) {
+export function viewport(camera: Camera, W: number, H: number, dark: boolean) {
   const { cx, cy, z } = camera
-  const scale = Math.min((W - offset) / 5560, H / 5370) * z
-  const midX = (W + offset) / 2
+  const scale = Math.min(W / 5560, H / 5370) * z
+  const midX = W / 2
   const screen = ([x, y]: Coord): Coord => [midX + (x - cx) * scale, H / 2 + (y - cy) * scale]
   const project = (ll: Coord) => screen(meters(ll))
   return { W, H, z, scale, screen, project, dark, panX: midX - cx * scale, panY: H / 2 - cy * scale, midX }
@@ -93,6 +93,7 @@ export function drawBase(
     spacing = 1.5,
   ) {
     if (
+      s < 0.06 ||
       x < 0 ||
       x > W ||
       y < 10 ||
@@ -209,10 +210,10 @@ export function drawLayer(
     ctx.strokeStyle = selected ? gold : mint
     ctx.stroke()
     ctx.setLineDash([])
-    circle(x, y, selected ? 17 : 12, color + '20', color + '55')
+    circle(x, y, selected ? 17 : scale < 0.06 ? 7 : 12, color + '20', color + '55')
     ctx.shadowColor = color
     ctx.shadowBlur = 10
-    circle(x, y, selected ? 6.5 : 4.7, color, '#ecfff7', 1.25)
+    circle(x, y, selected ? 6.5 : scale < 0.06 ? 3 : 4.7, color, '#ecfff7', 1.25)
     ctx.shadowBlur = 0
     if (selected) badge(p.id, x, y - 29, gold)
     hits.push({

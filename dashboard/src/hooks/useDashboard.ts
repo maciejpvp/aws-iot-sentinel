@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { city, coords, start, end, hour, phones, lastPoint } from '../lib/release'
+import { useCamera } from './useCamera'
 import { center, initial, type Hit } from '../lib/map'
 import type { Mode, Phone, Review, Truth } from '../lib/types'
 
@@ -14,9 +15,8 @@ export function useDashboard() {
   const [review, setReview] = useState<Review | null>(null)
   const [truth, setTruth] = useState<Truth>([])
   const [compare, setCompare] = useState(false)
-  const [open, setOpen] = useState(true)
   const [dark, setDark] = useState(true)
-  const [camera, setCamera] = useState(initial)
+  const { camera, setCamera, moveTo } = useCamera()
   const slot = Math.floor((now - start) / hour)
   const last = end - 15000
 
@@ -36,7 +36,7 @@ export function useDashboard() {
     setPlaying(false)
     if (review) {
       setReview(null)
-      setCamera(initial)
+      moveTo(initial)
     }
     setNow(Math.max(start, Math.min(last, t)))
   }
@@ -53,8 +53,7 @@ export function useDashboard() {
     setMode(next)
     setCell(null)
     setReview(null)
-    setOpen(true)
-    setCamera(initial)
+    if (review || cell) moveTo(initial)
   }
   function selectPhone(next: Phone) {
     changeMode('device')
@@ -63,7 +62,7 @@ export function useDashboard() {
   function selectCell(id: string) {
     changeMode(mode === 'forecast' ? 'forecast' : 'density')
     setCell(id)
-    setCamera(center(city.cells[id], 3.7))
+    moveTo(center(city.cells[id], 3.7))
   }
   function sample(item: Review, index = item.index) {
     const point = item.points[index]
@@ -71,8 +70,7 @@ export function useDashboard() {
     setPlaying(false)
     setReview({ ...item, index })
     setNow(point.measured_ms)
-    setCamera(center(coords(point), 32))
-    setOpen(true)
+    moveTo(center(coords(point), 32))
   }
   function pick(hit: Hit) {
     if (mode === 'density' || mode === 'forecast') {
@@ -89,7 +87,7 @@ export function useDashboard() {
   function visit(t: number) {
     seek(t)
     const point = lastPoint(phone, t)
-    if (point) setCamera(center(coords(point), 3))
+    if (point) moveTo(center(coords(point), 3))
   }
   function loadTruth(data: Truth) {
     setTruth(data)
@@ -97,7 +95,7 @@ export function useDashboard() {
     selectPhone(phones.find((p) => p.id === data[0].phone_id)!)
   }
   function zoom(multiplier: number) {
-    setCamera((c) => ({ ...c, z: Math.min(110, Math.max(0.82, c.z * multiplier)) }))
+    moveTo({ ...camera, z: Math.min(110, Math.max(0.82, camera.z * multiplier)) })
   }
   return {
     mode,
@@ -113,12 +111,11 @@ export function useDashboard() {
     compare,
     setCompare,
     loadTruth,
-    open,
-    setOpen,
     dark,
     setDark,
     camera,
     setCamera,
+    moveTo,
     zoom,
     pick,
     slot,

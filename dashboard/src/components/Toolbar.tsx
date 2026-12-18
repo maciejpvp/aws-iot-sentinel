@@ -1,3 +1,4 @@
+import notice from '../LICENSE-Laytrace?raw'
 import { useEffect, useState } from 'react'
 import { ChartNoAxesCombined, Grid2x2, Info, Moon, Radar, Route, Search, Smartphone, Sun } from 'lucide-react'
 import { Dialog, DialogTrigger, DialogContent } from './ui/dialog'
@@ -79,7 +80,7 @@ function ReleaseDialog({ d }: { d: Dashboard }) {
         </a>
         <details>
           <summary className="cursor-pointer">Licencje</summary>
-          <pre className="mt-2 text-wrap break-all">{document.getElementById('licenses')?.textContent}</pre>
+          <pre className="mt-2 text-wrap break-all">{notice}</pre>
         </details>
       </DialogContent>
     </Dialog>

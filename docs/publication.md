@@ -178,9 +178,19 @@ Przykład rachunkowy dla 100 kwalifikujących się profili jednego dnia. Spośr�
 
 Manifest v1 zawiera mapę SHA-256 dla każdego wycinka. [Odczyt](../internal/release/load.go) sprawdza listę referencji, zgodność wydania, czasu odcięcia, telefonu i skróty. Pomija pliki niezależnej oceny spoza manifestu. Testy obejmują awarię przed zapisem manifestu, uszkodzenie pliku i odwołanie do innej wersji. Lokalny system plików zapewnia atomową zmianę wskaźnika. W AWS potrzebujemy warunkowej zmiany wskaźnika S3, oddzielnych prefiksów prób i integracji Step Functions. Nie uruchomiono tej ścieżki.
 
-## Dashboard offline
+## Dashboard i REST API
 
-`make dashboard` uruchamia testy frontendu i buduje przez Vite skrypt, CSS i informacje o licencjach w ignorowanym katalogu `dashboard/dist`. Następnie korzysta z wydania wskazanego przez `out/active`. Gdy wskaźnik nie istnieje, najpierw uruchamia `make test-local`. [Pakiet Go](../dashboard/main.go) weryfikuje wydanie przez `release.Load`, dołącza jego wycinki do HTML i zastępuje `out/sentinel.html` dopiero po zapisie całego pliku tymczasowego. Błąd weryfikacji pozostawia poprzedni HTML na dysku. Plik zawiera współrzędne i dowody GPS, więc pozostaje poza Git. Podkład pochodzi z [lokalnego wycinka OpenStreetMap](../testdata/nyc/README.md).
+Serwer Vite przekazuje żądania `/api` do [API w Go](../cmd/dashboard-api/main.go) na 127.0.0.1:8080. Oba serwery są przeznaczone wyłącznie do lokalnego dev, bez uwierzytelniania. Nie wystawiaj ich do sieci. Podkład pochodzi z [lokalnego wycinka OpenStreetMap](../testdata/nyc/README.md).
+
+`GET /api/v1/releases/active` odczytuje raz wskaźnik `out/active` dla danego żądania i sprawdza wydanie przez `release.Load`. Odpowiedź 200 to obiekt JSON zawierający manifest v1 i wyłącznie zweryfikowane wycinki pod ich ścieżkami. Fragment odpowiedzi wygląda tak
+
+```json
+{"manifest.json":{"schema_version":1,"run_id":"nyc","release_id":"v01"}}
+```
+
+Przy braku lub niespójności wydania API zwraca 503 i `{"error":"release_unavailable"}`. Klient pozwala powtórzyć odczyt. Odpowiedzi mają `Cache-Control: no-store`. Zmiany niezgodne z v1 wymagają nowej wersji ścieżki API.
+
+React pobiera całe wydanie przy wejściu na stronę. Przełączanie widoków nie miesza wersji i nie wymaga kolejnych zapytań. Po publikacji odśwież stronę. Jedna odpowiedź obejmuje około 14 MB w lokalnym demo. Przed zwiększeniem skali warto zmierzyć transfer i zużycie pamięci oraz rozważyć odczyt godzin na żądanie z identyfikatorem konkretnego wydania.
 
 Suwak zmienia czas pomiarów w ostatnim dniu wydania. Gęstość i prognozy dotyczą całej wskazanej godziny. Profile i pełne trasy uwzględniają dane do zamknięcia dnia. Ranking następnych miejsc pokazuje ostatnią decyzję do chwili wybranej na suwaku. Przesuwanie czasu nie uruchamia analityki w przeglądarce.
 
@@ -190,4 +200,4 @@ Opcjonalny plik ewaluatora służy wyłącznie do nałożenia znanych miejsc na 
 {"run_id":"nyc","release_id":"v01","places":[{"phone_id":"p017","lat_deg":40.748,"lon_deg":-73.985}]}
 ```
 
-Plik JSON do 1 MB wczytuje się ręcznie w informacjach o wydaniu. Przeglądarka wymaga zgodnych identyfikatorów przebiegu i wydania, znanych telefonów i poprawnych współrzędnych. Porównanie pozostaje w pamięci karty. Nie trafia do HTML na dysku ani do obliczeń prognoz.
+Plik JSON do 1 MB wczytuje się ręcznie w informacjach o wydaniu. Przeglądarka wymaga zgodnych identyfikatorów przebiegu i wydania, znanych telefonów i poprawnych współrzędnych. Porównanie pozostaje w pamięci karty. Nie trafia do API ani do obliczeń prognoz.

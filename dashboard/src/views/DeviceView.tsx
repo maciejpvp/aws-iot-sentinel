@@ -134,7 +134,7 @@ export function DeviceView({ d }: { d: Dashboard }) {
                 ' dni'
               }
               value={number(c.score, 2)}
-              onClick={() => d.setCamera(center(coords(place), 6))}
+              onClick={() => d.moveTo(center(coords(place), 6))}
             />
           )
         })}

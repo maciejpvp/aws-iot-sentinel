@@ -6,15 +6,12 @@ import { defineConfig } from 'vite'
 export default defineConfig({
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   plugins: [react(), tailwindcss()],
-  define: { 'process.env.NODE_ENV': JSON.stringify('production') },
-  build: {
-    license: { fileName: 'licenses.md' },
-    lib: {
-      entry: 'src/main.tsx',
-      name: 'Sentinel',
-      formats: ['iife'],
-      fileName: () => 'viewer.js',
-      cssFileName: 'viewer',
-    },
+  server: {
+    host: '127.0.0.1',
+    port: 5173,
+    strictPort: true,
+    cors: false,
+    proxy: { '/api': 'http://127.0.0.1:8080' },
   },
+  build: { target: 'es2022', license: { fileName: 'licenses.md' } },
 })

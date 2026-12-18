@@ -8,7 +8,7 @@ export const DialogTrigger = Primitive.Trigger
 export function DialogContent({ title, children }: { title: string; children: ReactNode }) {
   return (
     <Primitive.Portal>
-      <Primitive.Overlay className="fixed inset-0 z-30 bg-black/50" />
+      <Primitive.Overlay data-slot="dialog-overlay" className="fixed inset-0 z-30 bg-black/50" />
       <Primitive.Content
         aria-describedby={undefined}
         className="panel fixed top-1/2 left-1/2 z-40 max-h-[85dvh] w-[min(94vw,440px)] -translate-x-1/2 -translate-y-1/2 overflow-auto text-xs"

@@ -6,13 +6,13 @@ System przyjmuje pozycje GPS telefonów i rekonstruuje z historii w S3 ruch popu
 
 ![Dwie ścieżki wejścia do S3 i wspólna analiza](docs/flow.svg)
 
-## Dashboard offline
+## Dashboard React i REST API
 
-Do budowy dashboardu potrzebujesz Go w wersji z [go.mod](go.mod), GNU Make oraz Node.js 22.13+ z npm. Uruchom `make dashboard` i otwórz **`out/sentinel.html`** w przeglądarce. Pierwsza kompilacja pobiera zależności npm. Bez aktywnego wydania potrzebny jest też działający Docker z około 4 GiB pamięci na [lokalny przebieg Trino](docs/testing.md#zintegrowane-wydanie-lokalne). Gotowy plik zawiera mapę i dane. Otwiera się bez serwera, sieci, Dockera i dostępu do AWS.
+Uruchom `make dashboard` i otwórz [http://127.0.0.1:5173](http://127.0.0.1:5173). Polecenie uruchamia serwer deweloperski Vite i lokalne API w Go na porcie 8080. Ctrl+C zatrzymuje oba procesy. Potrzebujesz Go z [go.mod](go.mod), GNU Make, Bash, curl, Node.js 22.13+ i npm. Pierwsza kompilacja pobiera zależności npm. Bez aktywnego wydania potrzebny jest też Docker z około 4 GiB pamięci na [lokalny przebieg Trino](docs/testing.md#zintegrowane-wydanie-lokalne). Nie potrzeba konta AWS.
 
-Skrót **⌘K** lub **Ctrl+K** otwiera wyszukiwanie telefonu i aktywnej strefy. Wybierz **Gęstość** i kliknij strefę, aby zobaczyć telefony w okolicy. W widoku **Urządzenia** wybierz `p017` i przejazd z przyciskiem **GPS**. Strzałki przełączają kolejne pomiary potwierdzające wyjście. W **Prognozach** porównasz przewidywaną aktywność z pomiarem w tych samych strefach. Nagłówek panelu zwija szczegóły. Ikona słońca lub księżyca przełącza motyw.
+Skrót **⌘K** lub **Ctrl+K** otwiera wyszukiwanie telefonu i aktywnej strefy. Wybierz **Gęstość** i kliknij strefę, aby zobaczyć telefony w okolicy. W widoku **Urządzenia** wybierz `p017` i przejazd z przyciskiem **GPS**. Strzałki przełączają kolejne pomiary potwierdzające wyjście. W **Prognozach** porównasz przewidywaną aktywność z pomiarem w tych samych strefach. Panel po lewej przewija się niezależnie od mapy. Ikona słońca lub księżyca przełącza motyw.
 
-Demo obejmuje 30 dni historii 26 syntetycznych telefonów. Oś czasu odtwarza 3 marca 2026 w Nowym Jorku. `make dashboard` ponownie wykorzystuje aktywne wydanie. Aby przeliczyć historię po zmianie reguł lub SQL, wykonaj `make test-local`, następnie `make dashboard`.
+Demo obejmuje 30 dni historii 26 syntetycznych telefonów. Oś czasu odtwarza 3 marca 2026 w Nowym Jorku. `make dashboard` ponownie wykorzystuje aktywne wydanie. Aby przeliczyć historię po zmianie reguł lub SQL, wykonaj `make test-local` i odśwież stronę.
 
 ## Start lokalny
 

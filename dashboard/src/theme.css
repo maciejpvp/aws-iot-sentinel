@@ -81,26 +81,83 @@
   .subtle {
     @apply text-muted-foreground leading-relaxed;
   }
-  .dock {
-    @apply absolute top-3 left-3 z-10 max-h-[calc(100%-1.5rem)] w-80 overflow-y-auto overscroll-contain;
-  }
 }
 :root {
   --motion-feedback: 130ms;
   --motion-standard: ease-out;
 }
-@media (max-width: 720px) {
-  .dock {
-    top: auto;
-    bottom: 0;
-    left: 0;
-    width: 100%;
-    max-height: 42%;
-    border-radius: 0.75rem 0.75rem 0 0;
-  }
-}
 @media (prefers-reduced-motion: reduce) {
   :root {
     --motion-feedback: 0ms;
+  }
+}
+.inspector {
+  width: clamp(300px, 25vw, 360px);
+  container-type: inline-size;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 680px) {
+  .inspector {
+    width: 48vw;
+  }
+}
+@container (max-width:255px) {
+  .section {
+    padding: 8px;
+  }
+  .between {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .section > .grid {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+  .section > .grid > div {
+    padding: 0;
+    border: 0;
+  }
+  .section button {
+    white-space: normal;
+    height: auto;
+    padding: 5px 2px;
+    gap: 3px;
+  }
+  .section button svg {
+    flex-shrink: 0;
+  }
+  .section button span {
+    min-width: 0;
+  }
+  .section .between > span {
+    text-align: left;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .reveal,
+  [role='dialog'][data-state='open'],
+  [data-slot='dialog-overlay'] {
+    animation: reveal 200ms ease-out;
+  }
+  [role='dialog'][data-state='closed'] {
+    animation: reveal 140ms ease-in reverse;
+  }
+  header,
+  aside,
+  footer,
+  .section,
+  button {
+    transition:
+      background-color 180ms,
+      color 180ms,
+      border-color 180ms;
+  }
+  @keyframes reveal {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
   }
 }

@@ -14,10 +14,9 @@ import type {
   Coord,
 } from './types'
 
-// Go verifies the release and restricts the payload to manifest references.
-const data = document.getElementById('data')!
-const files: Record<string, unknown> = JSON.parse(data.textContent!)
-data.remove()
+const response = await fetch('/api/v1/releases/active')
+if (!response.ok) throw Error('Release unavailable')
+const files: Record<string, unknown> = await response.json()
 export const manifest = files['manifest.json'] as Manifest
 export const day = manifest.days.at(-1)!
 export const city = files[day.city] as City
