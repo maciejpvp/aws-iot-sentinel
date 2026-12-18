@@ -12,6 +12,7 @@ import {
   type Analysis,
   type Cluster,
 } from './release'
+import { streetAnchor, streetLabels } from './streetLabels'
 import { position, type Tracks } from './playback'
 import type { Coord, Point, Review, Phone, Truth } from './types'
 export type Camera = { cx: number; cy: number; z: number }
@@ -53,7 +54,7 @@ export function viewport(camera: Camera, W: number, H: number, dark: boolean) {
   return { W, H, z, scale, screen, project, dark, panX: midX - cx * scale, panY: H / 2 - cy * scale, midX }
 }
 type Frame = ReturnType<typeof viewport>
-const streets: { line: Coord[]; name: string }[] = [],
+const streets: ReturnType<typeof streetAnchor>[] = [],
   geo: Record<string, Path2D> = {}
 for (const feature of geography.features) {
   const { kind, name } = feature.properties
@@ -65,9 +66,12 @@ for (const feature of geography.features) {
     path.moveTo(...line[0])
     for (let i = 1; i < line.length; i++) path.lineTo(...line[i])
     if (poly) path.closePath()
-    else if (name) streets.push({ name, line })
+    else if (name) streets.push(streetAnchor(name, line[0], line.at(-1)!))
   }
 }
+const regions = landmarks.slice(0, 15).map(([name, lon, lat]) => ({ name, point: meters([lon, lat]) }))
+const labels = streetLabels(streets, regions.map((region) => region.point))
+
 export function drawBase(
   base: CanvasRenderingContext2D,
   { W, H, z, screen, project, scale: s, dark, panX, panY }: Frame,
@@ -103,6 +107,7 @@ export function drawBase(
     angle: number,
     color: string,
     spacing = 1.5,
+    opacity = 1,
   ) {
     if (
       s < 0.06 ||
@@ -114,6 +119,7 @@ export function drawBase(
     )
       return
     base.save()
+    base.globalAlpha = opacity
     base.translate(x, y)
     base.rotate(angle)
     base.font = `550 ${size}px -apple-system, system-ui, sans-serif`
@@ -127,34 +133,21 @@ export function drawBase(
     base.fillText(text, 0, 0)
     base.restore()
   }
-  for (const [name, lon, lat] of landmarks.slice(0, 15)) {
-    const [x, y] = project([lon, lat])
-    if (used.some(([a, b]) => Math.abs(a - x) < 115 && Math.abs(b - y) < 40)) continue
-    if (x > -10 && x < W + 10 && y > -10 && y < H + 10) used.push([x, y])
+  for (const { name, point } of regions) {
+    if (used.some(([a, b]) => Math.abs(a - point[0]) * s < 115 && Math.abs(b - point[1]) * s < 40))
+      continue
+    used.push(point)
+    const [x, y] = screen(point)
     label(name.toUpperCase(), x, y, Math.min(14, 10 + z), 0, dark ? '#a3afbf' : '#4b5c71', 1.8)
   }
   label('HUDSON RIVER', ...project([-74.014, 40.749]), 11, -1.13, dark ? '#67829d' : '#427291', 3)
   label('EAST RIVER', ...project([-73.9639, 40.743]), 11, -1.08, dark ? '#67829d' : '#427291', 3)
   if (z > 1.55) {
-    const names = new Set()
-    for (const { name, line } of streets) {
-      if (names.has(name)) continue
-      const [x, y] = screen(line[0]),
-        [a, b] = screen(line.at(-1)!)
-      if (
-        x < 20 ||
-        y < 15 ||
-        x > W - 25 ||
-        y > H - 25 ||
-        Math.hypot(x - a, y - b) < 30 ||
-        used.some(([u, v]) => Math.hypot(x - u, y - v) < 90)
-      )
-        continue
-      names.add(name)
-      used.push([x, y])
-      let angle = Math.atan2(b - y, a - x)
-      if (Math.abs(angle) > Math.PI / 2) angle += Math.PI
-      label(name, x, y, 10.5, angle, dark ? '#a3afbf' : '#455769', 0.2)
+    for (const { name, x: mx, y: my, angle, minScale } of labels) {
+      if (minScale >= s) break
+      const [x, y] = screen([mx, my])
+      const opacity = Math.min(1, (s / minScale - 1) * 8, (z / 1.55 - 1) * 8)
+      label(name, x, y, 10.5, angle, dark ? '#a3afbf' : '#455769', 0.2, opacity)
     }
   }
 }
