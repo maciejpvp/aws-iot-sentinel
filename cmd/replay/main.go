@@ -12,6 +12,7 @@ import (
 	"github.com/maciejpvp/aws-iot-sentinel/internal/adapters"
 	"github.com/maciejpvp/aws-iot-sentinel/internal/demo"
 	"github.com/maciejpvp/aws-iot-sentinel/internal/jobs"
+	"github.com/maciejpvp/aws-iot-sentinel/internal/release"
 )
 
 func main() {
@@ -38,8 +39,23 @@ func run(ctx context.Context, stage, dir string) error {
 	defer root.Close()
 	store := adapters.Files{Root: root}
 	switch stage {
+	case "verify":
+		_, err := release.Load(ctx, store)
+		return err
 	case "sql":
 		return sqlStage(ctx, root, trino(os.Getenv("TRINO_URL")))
+	case "publish":
+		geo, err := os.ReadFile("testdata/nyc/district.geojson")
+		if err != nil {
+			return err
+		}
+		pub := release.Publisher{Source: store, Store: store, Rules: configs.BaselineMobility()}
+		key, err := pub.Run(ctx, "control/nyc/v01/clean.json", demo.LastDay, geo)
+		if err != nil {
+			return err
+		}
+		fmt.Println("stage=published manifest=" + key)
+		return nil
 	case "features":
 		job := jobs.FeaturesJob{Input: store, Output: store, Rules: configs.BaselineMobility()}
 		result, err := job.Run(ctx, "control/nyc/v01/clean.json", demo.LastDay, "features")

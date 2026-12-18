@@ -50,3 +50,8 @@ test-aws: check-go check-terraform
 
 cleanup-aws: check-terraform
 	bash tests/aws/dev.sh cleanup
+
+.PHONY: test-local
+
+test-local: check-go
+	bash tests/local/run.sh

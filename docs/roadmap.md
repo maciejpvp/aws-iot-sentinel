@@ -49,13 +49,17 @@ Na razie budujemy tylko **dev**. Każda faza ma sprawdzalny wynik. Od pierwszego
 - [ ] Sprawdzić w Athenie zapytania i zgodność wyników. Uzupełnić profil zmian między oknami 28 dni.
 - [x] Dodać modele bazowe i ocenę chronologiczną dla lokalnego przebiegu. Sprawdzić niezmienność prognoz celu po odcięciu ostatniej doby.
 - [ ] Przeprowadzić pełną ocenę z podziałem 8 + 2 + 2 tygodnie.
-- [ ] Wyeksportować profile, dowody i prognozy zgodnie z [kontraktem publikacji](publication.md).
+- [x] Wyeksportować lokalne wycinki profili, dowodów i prognoz z [manifestem](publication.md).
 
 **Odbiór.** Ten sam syntetyczny zestaw przechodzi od Raw do wydania lokalnie i na dev. Porównanie obejmuje klucze, wyniki, pokrycie i odwołania do dowodów.
 
 **Wynik cząstkowy.** [Test lokalny](testing.md#wizyty-i-miejsca) potwierdził jedną wizytę przez północ, stabilne identyfikatory, odcięcie dostępności oraz zgodność przy zmianie kolejności obiektów i liczby fragmentów. Odbiór AWS z fazy 3 pozostaje otwarty.
 
 ## 5. Integracja usług · Full AWS Integration
+
+- [x] Sprawdzić lokalnie integrację od Raw przez zadania Go i Trino do weryfikacji wydania. Przełączyć lokalny wskaźnik po sprawdzeniu wszystkich wycinków.
+
+**Odbiór AWS odłożony.** Poniższe punkty wymagają osobnej pracy nad wdrożeniem i testów w dev. Dashboard może korzystać z lokalnego wydania.
 
 - [ ] Połączyć zadania Batch i zapytania Athena w Step Functions. Obsłużyć timeout, ponowienie, awarię i atomową publikację.
 - [ ] Przetestować pełną analitykę z gotowego S3 Raw, następnie osobno MQTT → IoT Core → Firehose → S3 Raw.

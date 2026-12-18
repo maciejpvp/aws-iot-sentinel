@@ -29,12 +29,15 @@ func main() {
 				break
 			}
 		}
-		fmt.Fprintln(os.Stderr, "clean failed:", code)
+		fmt.Fprintln(os.Stderr, "worker failed:", code)
 		os.Exit(1)
 	}
 }
 
 func run() error {
+	stage := flag.String("stage", "clean", "clean or features")
+	date := flag.String("date", "", "local snapshot date for features")
+	prefix := flag.String("prefix", "", "immutable output attempt for features")
 	jobKey := flag.String("job", "", "relative Clean request key")
 	input := flag.String("input", "", "local input directory")
 	output := flag.String("output", "", "local output directory (default: new temporary directory)")
@@ -45,6 +48,18 @@ func run() error {
 	shards := flag.Int("shards", 4, "internal shards per UTC date")
 	timeout := flag.Duration("timeout", 30*time.Minute, "job timeout")
 	flag.Parse()
+	switch *stage {
+	case "clean":
+		if *date != "" || *prefix != "" {
+			return jobs.ErrInvalid
+		}
+	case "features":
+		if *date == "" || *prefix == "" || *registerOnly || *database != "" || *table != "" {
+			return jobs.ErrInvalid
+		}
+	default:
+		return jobs.ErrInvalid
+	}
 	catalogEnabled := *database != "" && *table != ""
 	if (*database == "") != (*table == "") || (catalogEnabled && *bucket == "") || (*registerOnly && !catalogEnabled) {
 		return jobs.ErrInvalid
@@ -101,6 +116,12 @@ func run() error {
 		fmt.Println("output:", *output)
 	}
 	start := time.Now()
+	if *stage == "features" {
+		features := jobs.FeaturesJob{Input: job.Input, Output: job.Output, Rules: configs.BaselineMobility()}
+		report, err := features.Run(ctx, *jobKey, *date, *prefix)
+		fmt.Printf("stage=features visits=%d trips=%d routes=%d encounters=%d duration=%s\n", report.Visits, report.Trips, report.Routes, report.Encounters, time.Since(start))
+		return err
+	}
 	execute := job.Run
 	if *registerOnly {
 		execute = job.Committed

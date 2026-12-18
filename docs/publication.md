@@ -171,3 +171,9 @@ Przykład rachunkowy dla 100 kwalifikujących się profili jednego dnia. Spośr�
 | Przeliczenie tylko do 2 marca oraz pełnych 84 dni | Pierwotne profile z 2 marca zgodne przy identycznym odcięciu i regułach |
 | Usunięcie dostępu analityki do truth | Niezmienione profile i epizody |
 | Próba otwarcia dowodu z v02 w profilu v01 | Odmowa połączenia wersji i widoczna informacja o błędzie |
+
+## Pierwsze wydanie lokalne
+
+[Publisher](../internal/release/publish.go) publikuje jeden dzień końcowy i kontekst historyczny w profilu. Zapisuje osobne pliki godzin GPS w UTC, wizyt, przejazdów, epizodów, ocen miejsc i prognoz. Wycinki do przeglądu wyjść zawierają początek i koniec przeglądu oraz klucz wizyty. Agregaty wspierające ocenę miejsca znajdują się w `votes`. Pełne surowe ślady z poprzednich dni i etykiety przyszłego celu nie wchodzą do eksportu. Metryki oceny są oddzielone od rekordów decyzji.
+
+Manifest v1 zawiera mapę SHA-256 dla każdego wycinka. [Odczyt](../internal/release/load.go) sprawdza listę referencji, zgodność wydania, czasu odcięcia, telefonu i skróty. Pomija pliki niezależnej oceny spoza manifestu. Testy obejmują awarię przed zapisem manifestu, uszkodzenie pliku i odwołanie do innej wersji. Lokalny system plików zapewnia atomową zmianę wskaźnika. W AWS potrzebujemy warunkowej zmiany wskaźnika S3, oddzielnych prefiksów prób i integracji Step Functions. Nie uruchomiono tej ścieżki.

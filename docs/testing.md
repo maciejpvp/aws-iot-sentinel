@@ -17,12 +17,15 @@ Wykonaj `make bootstrap`, następnie `make test` i `make test-infra`. [Workflow 
 | `bash tests/aws/guards.sh` | Bash i jq, bez konta AWS | Kontrola składni skryptów i odrzucania niebezpiecznych planów usuwania |
 | `make test-aws` | [Zatwierdzony cel dev](dev.md), AWS CLI v2, Docker, Bash, jq, Go i Terraform | Płatny cykl z porównaniem Clean i Atheny oraz usuwaniem zasobów |
 | `make cleanup-aws` | Ten sam cel, AWS CLI v2, Bash, jq i Terraform | Ponowienie usuwania i kontrola przez API |
-
-| Cel kolejnych faz | Wymagania | Sprawdzany wynik |
-|---|---|---|
-| `make test-local` | Go i kontener Trino | Pełny przepływ lokalny od Raw po eksport, bez emulatorów usług AWS |
+| `make test-local` | Go, Docker z Linux, Bash, jq, curl, shasum | Od syntetycznego Raw przez Parquet i Trino do lokalnego wydania bez AWS |
 
 Przypinamy toolchain Go, wersję CLI Terraform, zależności go.sum, wersje dostawców i digest obrazu Trino. Do obrazu workera dołączamy bazę stref czasowych potrzebną America/New_York. Czas systemowy testów jest stały lub wstrzyknięty. Próbki mają ziarno, oczekiwane wyniki i wersję schematu. Po pobraniu zależności zwykłe testy muszą przechodzić bez sieci zewnętrznej, konta AWS, ustawionego profilu i dostępu do metadanych instancji. Trino działa na sieci lokalnej testu.
+
+## Zintegrowane wydanie lokalne
+
+`make test-local` wymaga działającego Dockera z około 4 GiB pamięci na maszynę wirtualną i miejsca na obraz Trino oraz katalog roboczy. [Skrypt](../tests/local/run.sh) tworzy prywatny katalog próby, uruchamia kolejno generator próbek, Clean, features, Trino oraz eksport. Korzysta z obrazu Trino 477 przypiętego po digest, katalogu Hive na lokalnym systemie plików kontenera i losowego portu 127.0.0.1. Kopiuje pliki przez Docker CLI bez montowania katalogów użytkownika. Nie używa AWS ani emulatora.
+
+Zapytania z `analytics/sql` działają w jednej odizolowanej bazie testu. Na końcu test prognoz wykonuje ponownie ten sam SELECT bez ostatniego dnia i porównuje wcześniejsze wyniki w obie strony. Po zakończeniu kontener i katalog próby są usuwane. Zweryfikowane wycinki pozostają w `out/releases/`. Wskaźnik `out/active` zmienia się atomowo dopiero po weryfikacji. Nie usuwaj katalogu aktywnego wydania. Po wymuszonym przerwaniu procesu sprawdź, czy przebieg już nie działa, zanim usuniesz ewentualną pustą blokadę `out/.replay-lock`.
 
 ## Siedem poziomów testów
 
