@@ -180,7 +180,7 @@ Manifest v1 zawiera mapę SHA-256 dla każdego wycinka. [Odczyt](../internal/rel
 
 ## Dashboard offline
 
-`make dashboard` odczytuje `out/active`. Gdy wskaźnik nie istnieje, uruchamia `make test-local`. [Pakiet Go](../dashboard/main.go) weryfikuje wydanie przez `release.Load`, dołącza jego wycinki do HTML i zastępuje `out/sentinel.html` dopiero po zapisie całego pliku tymczasowego. Błąd weryfikacji pozostawia poprzedni HTML na dysku. Plik zawiera współrzędne i dowody GPS, więc pozostaje poza Git. Podkład pochodzi z [lokalnego wycinka OpenStreetMap](../testdata/nyc/README.md).
+`make dashboard` uruchamia testy frontendu i buduje przez Vite skrypt, CSS i informacje o licencjach w ignorowanym katalogu `dashboard/dist`. Następnie korzysta z wydania wskazanego przez `out/active`. Gdy wskaźnik nie istnieje, najpierw uruchamia `make test-local`. [Pakiet Go](../dashboard/main.go) weryfikuje wydanie przez `release.Load`, dołącza jego wycinki do HTML i zastępuje `out/sentinel.html` dopiero po zapisie całego pliku tymczasowego. Błąd weryfikacji pozostawia poprzedni HTML na dysku. Plik zawiera współrzędne i dowody GPS, więc pozostaje poza Git. Podkład pochodzi z [lokalnego wycinka OpenStreetMap](../testdata/nyc/README.md).
 
 Suwak zmienia czas pomiarów w ostatnim dniu wydania. Gęstość i prognozy dotyczą całej wskazanej godziny. Profile i pełne trasy uwzględniają dane do zamknięcia dnia. Ranking następnych miejsc pokazuje ostatnią decyzję do chwili wybranej na suwaku. Przesuwanie czasu nie uruchamia analityki w przeglądarce.
 

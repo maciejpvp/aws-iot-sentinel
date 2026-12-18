@@ -8,9 +8,9 @@ System przyjmuje pozycje GPS telefonów i rekonstruuje z historii w S3 ruch popu
 
 ## Dashboard offline
 
-Po przygotowaniu narzędzi opisanych poniżej uruchom `make dashboard` i otwórz **`out/sentinel.html`** w przeglądarce. Przy pierwszym uruchomieniu potrzebny jest działający Docker z około 4 GiB pamięci na [lokalny przebieg Trino](docs/testing.md#zintegrowane-wydanie-lokalne). Gotowy plik zawiera mapę i dane. Otwiera się bez serwera, sieci, Dockera i dostępu do AWS.
+Do budowy dashboardu potrzebujesz Go w wersji z [go.mod](go.mod), GNU Make oraz Node.js 22.13+ z npm. Uruchom `make dashboard` i otwórz **`out/sentinel.html`** w przeglądarce. Pierwsza kompilacja pobiera zależności npm. Bez aktywnego wydania potrzebny jest też działający Docker z około 4 GiB pamięci na [lokalny przebieg Trino](docs/testing.md#zintegrowane-wydanie-lokalne). Gotowy plik zawiera mapę i dane. Otwiera się bez serwera, sieci, Dockera i dostępu do AWS.
 
-Wybierz **Gęstość** i kliknij strefę, aby zobaczyć telefony w okolicy. W widoku **Urządzenia** wybierz `p017` i przejazd z przyciskiem **GPS**. Strzałki przełączają kolejne pomiary potwierdzające wyjście. W **Prognozach** porównasz przewidywaną aktywność z pomiarem w tych samych strefach.
+Skrót **⌘K** lub **Ctrl+K** otwiera wyszukiwanie telefonu i aktywnej strefy. Wybierz **Gęstość** i kliknij strefę, aby zobaczyć telefony w okolicy. W widoku **Urządzenia** wybierz `p017` i przejazd z przyciskiem **GPS**. Strzałki przełączają kolejne pomiary potwierdzające wyjście. W **Prognozach** porównasz przewidywaną aktywność z pomiarem w tych samych strefach. Nagłówek panelu zwija szczegóły. Ikona słońca lub księżyca przełącza motyw.
 
 Demo obejmuje 30 dni historii 26 syntetycznych telefonów. Oś czasu odtwarza 3 marca 2026 w Nowym Jorku. `make dashboard` ponownie wykorzystuje aktywne wydanie. Aby przeliczyć historię po zmianie reguł lub SQL, wykonaj `make test-local`, następnie `make dashboard`.
 

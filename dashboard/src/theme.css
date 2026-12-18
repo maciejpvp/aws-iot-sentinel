@@ -1,0 +1,106 @@
+@import 'tailwindcss' source('./');
+
+@custom-variant dark (&:is(.dark *));
+
+@theme {
+  --shadow-panel: var(--panel-shadow);
+  --color-background: #0d1117;
+  --color-foreground: #e2e8f0;
+  --color-card: #161c25;
+  --color-border: #303b49;
+  --color-input: #475569;
+  --color-control-border: #65778c;
+  --color-ring: #7ba9f4;
+  --color-primary: #52cbb5;
+  --color-primary-foreground: #0d1117;
+  --color-secondary: #2c3747;
+  --color-secondary-foreground: #e2e8f0;
+  --color-accent: #273241;
+  --color-accent-foreground: #eef8f8;
+  --color-muted: #202a36;
+  --color-muted-foreground: #a3afbf;
+  --color-destructive: #eea5a5;
+  --color-highlight: #fff;
+}
+
+:root.dark {
+  color-scheme: dark;
+  --panel-shadow: 0 12px 30px -10px rgb(0 0 0 / 0.55), 0 1px 0 rgb(255 255 255 / 0.05) inset;
+}
+
+:root:not(.dark) {
+  color-scheme: light;
+  --color-background: #f5f7fa;
+  --color-foreground: #18212e;
+  --color-card: #fff;
+  --color-border: #d6dee8;
+  --color-input: #a1afbf;
+  --color-control-border: #74849a;
+  --color-ring: #245fc1;
+  --color-primary: #087f72;
+  --color-primary-foreground: #fff;
+  --color-secondary: #dce5ef;
+  --color-secondary-foreground: #25303b;
+  --color-accent: #e5ebf2;
+  --color-accent-foreground: #123732;
+  --color-muted: #eef2f6;
+  --color-muted-foreground: #526174;
+  --color-destructive: #a52137;
+  --color-highlight: #18181b;
+  --panel-shadow: 0 12px 30px -10px rgb(15 23 42 / 0.23);
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  body {
+    @apply bg-background text-foreground text-xs font-medium tabular-nums;
+  }
+  button,
+  select {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: default;
+  }
+  :focus-visible {
+    @apply outline-2 outline-ring;
+  }
+}
+@layer components {
+  .panel {
+    @apply rounded-lg border bg-card shadow-panel;
+  }
+  .section {
+    @apply space-y-2.5 p-3;
+  }
+  .between {
+    @apply flex items-center justify-between gap-2;
+  }
+  .subtle {
+    @apply text-muted-foreground leading-relaxed;
+  }
+  .dock {
+    @apply absolute top-3 left-3 z-10 max-h-[calc(100%-1.5rem)] w-80 overflow-y-auto overscroll-contain;
+  }
+}
+:root {
+  --motion-feedback: 130ms;
+  --motion-standard: ease-out;
+}
+@media (max-width: 720px) {
+  .dock {
+    top: auto;
+    bottom: 0;
+    left: 0;
+    width: 100%;
+    max-height: 42%;
+    border-radius: 0.75rem 0.75rem 0 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-feedback: 0ms;
+  }
+}

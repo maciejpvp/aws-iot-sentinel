@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="pl">
+<html lang="pl" class="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -8,60 +8,8 @@
 <style>/*STYLE*/</style>
 </head>
 <body>
-<header>
- <div class="brand"><svg width="35" height="35" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="18" cy="18" r="15" stroke-dasharray="36 11.124" transform="rotate(2 18 18)"/><circle cx="18" cy="18" r="9" stroke-dasharray="36 22" transform="rotate(-12 18 18)"/><path d="M18 18 32 4"/><circle cx="18" cy="18" r="3" fill="currentColor"/></svg>Sentinel</div>
- <nav aria-label="Widok">
-  <button data-tab="map"><i data-icon="map"></i>Mapa</button>
-  <button data-tab="device"><i data-icon="phone"></i>Urządzenia</button>
-  <button data-tab="forecast"><i data-icon="graph"></i>Prognozy</button>
- </nav>
- <div class="meta"><span class="tag"><b></b>Dane syntetyczne</span><button id="info" title="Informacje o wydaniu" aria-label="Informacje o wydaniu"><i data-icon="info"></i></button></div>
-</header>
-<main>
- <section id="map" aria-label="Mapa Manhattanu">
-  <canvas id="base" aria-hidden="true"></canvas>
-  <canvas id="layer" tabindex="0" aria-label="Mapa urządzeń. Przesuń strzałkami. Powiększ lub pomniejsz klawiszami plus i minus."></canvas>
-  <div id="layers" class="float">
-   <button data-mode="traces" title="Pozycje i ostatnie 20 minut ruchu"><i data-icon="route"></i>Ślady</button>
-   <button data-mode="density" title="Urządzeniominuty w komórce 250 m"><i data-icon="grid"></i>Gęstość</button>
-   <button data-mode="forecast" title="Prognoza urządzeniominut"><i data-icon="graph"></i>Prognoza</button>
-  </div>
-  <div id="controls" class="float">
-   <button id="plus" aria-label="Powiększ"><i data-icon="plus"></i></button>
-   <button id="minus" aria-label="Pomniejsz"><i data-icon="minus"></i></button>
-   <button id="reset" title="Pokaż cały obszar" aria-label="Pokaż cały obszar"><i data-icon="target"></i></button>
-  </div>
-  <div class="float" id="legend"></div>
-  <div id="scale"></div>
-  <a id="credit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>
-  <div id="tip" class="float" hidden></div>
- </section>
- <aside>
-  <div class="location"><i data-icon="pin"></i>Manhattan, Nowy Jork<span id="date"></span></div>
-  <div id="panel"></div>
- </aside>
-</main>
-<footer>
- <div id="transport">
-  <button id="play" aria-label="Odtwórz"><i data-icon="play"></i></button>
-  <div><time id="clock"></time><small id="zone"></small></div>
-  <button id="speed" title="Zmień tempo odtwarzania">60×</button>
- </div>
- <div id="timeline">
-  <div class="caption"><span>Aktywne komórki <span class="muted">/ godz.</span></span><span id="slot"></span></div>
-  <div id="chart"><svg id="bars" preserveAspectRatio="none" aria-hidden="true"></svg><div id="cursor"></div>
-   <input type="range" id="seek" min="0" step="15" aria-label="Czas lokalny">
-  </div>
-  <div id="ticks"></div>
- </div>
-</footer>
-<dialog id="about">
- <form method="dialog"><button aria-label="Zamknij"><i data-icon="close"></i></button></form>
- <h2>O wydaniu</h2><div id="details"></div>
- <label for="truth">Opcjonalne porównanie z truth</label>
- <input id="truth" type="file" accept=".json,application/json">
- <p id="truthStatus" role="status">Wczytaj oddzielny plik ewaluatora z pozycjami miejsc.</p>
-</dialog>
+<div id="root"></div>
+<div hidden id="licenses">/*LICENSES*/</div>
 <script type="application/json" id="data">/*DATA*/</script>
 <script>/*SCRIPT*/</script>
 </body></html>

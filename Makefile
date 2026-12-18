@@ -56,8 +56,15 @@ cleanup-aws: check-terraform
 test-local: check-go
 	bash tests/local/run.sh
 
-.PHONY: dashboard
+.PHONY: dashboard test-dashboard
 
-dashboard: check-go
+dashboard/node_modules/.package-lock.json: dashboard/package.json dashboard/package-lock.json
+	npm --prefix dashboard ci --ignore-scripts --no-audit --no-fund
+
+test-dashboard: dashboard/node_modules/.package-lock.json
+	npm --prefix dashboard test
+	npm --prefix dashboard run build
+
+dashboard: check-go test-dashboard
 	@test -f out/active || $(MAKE) test-local
 	go run ./dashboard

@@ -29,6 +29,12 @@ jobs:
       - run: make test
       - run: make test-race
       - run: make test-infra
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: dashboard/package-lock.json
+      - run: make test-dashboard
       - run: bash tests/aws/guards.sh
       - if: github.event_name == 'workflow_dispatch'
         run: make test-emulator

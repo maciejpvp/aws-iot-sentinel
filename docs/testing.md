@@ -18,7 +18,8 @@ Wykonaj `make bootstrap`, następnie `make test` i `make test-infra`. [Workflow 
 | `make test-aws` | [Zatwierdzony cel dev](dev.md), AWS CLI v2, Docker, Bash, jq, Go i Terraform | Płatny cykl z porównaniem Clean i Atheny oraz usuwaniem zasobów |
 | `make cleanup-aws` | Ten sam cel, AWS CLI v2, Bash, jq i Terraform | Ponowienie usuwania i kontrola przez API |
 | `make test-local` | Go, Docker z Linux, Bash, jq, curl, shasum | Od syntetycznego Raw przez Parquet i Trino do lokalnego wydania bez AWS |
-| `make dashboard` | Go oraz aktywne wydanie lub wymagania `make test-local` | Weryfikacja manifestu i wycinków, zapis `out/sentinel.html` |
+| `make test-dashboard` | Node.js 22.13+, npm, dostęp do rejestru przy pierwszej instalacji | Testy TypeScript, kontrola typów i produkcyjna kompilacja Vite bez danych i Dockera |
+| `make dashboard` | Go, narzędzia `make test-dashboard` oraz aktywne wydanie lub wymagania `make test-local` | Weryfikacja manifestu i wycinków, zapis `out/sentinel.html` |
 
 Przypinamy toolchain Go, wersję CLI Terraform, zależności go.sum, wersje dostawców i digest obrazu Trino. Do obrazu workera dołączamy bazę stref czasowych potrzebną America/New_York. Czas systemowy testów jest stały lub wstrzyknięty. Próbki mają ziarno, oczekiwane wyniki i wersję schematu. Po pobraniu zależności zwykłe testy muszą przechodzić bez sieci zewnętrznej, konta AWS, ustawionego profilu i dostępu do metadanych instancji. Trino działa na sieci lokalnej testu.
 
@@ -30,12 +31,13 @@ Zapytania z `analytics/sql` działają w jednej odizolowanej bazie testu. Na ko�
 
 ### Sprawdzenie dashboardu
 
-`make test` sprawdza m.in. osadzenie danych zawierających znacznik zamykający skrypt. Po `make dashboard` otwórz plik bez sieci w przeglądarce. Sprawdź widok na dużym ekranie i przy szerokości 390 px.
+`make test` sprawdza m.in. osadzenie danych zawierających znacznik zamykający skrypt. `make test-dashboard` sprawdza półotwarte okno dowodu oraz odrzucanie niepoprawnego pliku ewaluatora. W CI ten krok działa osobno na Node.js 24. Po `make dashboard` otwórz plik bez sieci w przeglądarce. Sprawdź widok na dużym ekranie i przy szerokościach 390 oraz 320 px.
 
 1. Przełącz na Gęstość. Wybierz pierwszą strefę rankingu i przejdź z listy pomiarów do telefonu.
 2. Wybierz `p017` i przejazd oznaczony GPS. Sprawdź, czy kolejna próbka zmienia godzinę i położenie na mapie. Wróć do profilu.
 3. W Prognozach uruchom odtwarzanie, zatrzymaj i zmień prędkość. Przesuń suwak do innej godziny i sprawdź okres w panelu.
 4. W informacjach o wydaniu wczytaj [plik porównania](publication.md#dashboard-offline). Przy innym `release_id` oczekuj błędu. Przy zgodnym wydaniu włącz i wyłącz porównanie w profilu.
+5. Użyj ⌘K lub Ctrl+K, wyszukaj `p042`, naciśnij Enter i sprawdź identyfikator w profilu. Wyszukaj aktywną strefę, np. Chelsea o 08:00. Sprawdź jasny i ciemny motyw oraz zwijanie panelu.
 
 ## Siedem poziomów testów
 

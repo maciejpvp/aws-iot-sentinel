@@ -2,11 +2,11 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"html"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,13 +16,10 @@ import (
 )
 
 //go:embed index.html
-var page []byte
+var page string
 
-//go:embed style.css
-var style []byte
-
-//go:embed app.js
-var script []byte
+//go:embed LICENSE-Laytrace
+var notice string
 
 func main() {
 	if err := build(); err != nil {
@@ -49,7 +46,19 @@ func build() error {
 	if err != nil {
 		return err
 	}
-	html, err := render(files)
+	script, err := os.ReadFile("dashboard/dist/viewer.js")
+	if err != nil {
+		return err
+	}
+	style, err := os.ReadFile("dashboard/dist/viewer.css")
+	if err != nil {
+		return err
+	}
+	licenses, err := os.ReadFile("dashboard/dist/licenses.md")
+	if err != nil {
+		return err
+	}
+	html, err := render(files, script, style, string(licenses))
 	if err != nil {
 		return err
 	}
@@ -73,14 +82,18 @@ func build() error {
 	return nil
 }
 
-func render(files map[string]json.RawMessage) ([]byte, error) {
+func render(files map[string]json.RawMessage, script, style []byte, licenses string) ([]byte, error) {
 	// Marshal escapes HTML-sensitive characters, including script terminators.
 	payload, err := json.Marshal(files)
 	if err != nil {
 		return nil, err
 	}
-	html := bytes.Replace(page, []byte("/*STYLE*/"), style, 1)
-	html = bytes.Replace(html, []byte("/*SCRIPT*/"), script, 1)
-	html = bytes.Replace(html, []byte("/*DATA*/"), payload, 1)
-	return html, nil
+	// Replace template slots in a single pass so assets cannot introduce new slots.
+	rendered := strings.NewReplacer(
+		"/*LICENSES*/", html.EscapeString(notice+"\n"+licenses),
+		"/*STYLE*/", string(style),
+		"/*SCRIPT*/", string(script),
+		"/*DATA*/", string(payload),
+	).Replace(page)
+	return []byte(rendered), nil
 }
