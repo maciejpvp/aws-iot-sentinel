@@ -35,11 +35,11 @@ Każdy krok przekazuje dalej status, identyfikator wykonania i lokalizację wyni
 
 ## 3.2 · Odczyt dashboardu
 
-Wariant z lokalnym wyciągiem OSM i atrybucją otwiera published/r01/v01/manifest.json. Poniżej fragment indeksu dla jednego dnia i telefonu. Ścieżki są względne wobec manifestu. Katalogi godzinowe używają UTC, aby powtórzona godzina przy zmianie czasu miała dwa różne klucze.
+Wariant z lokalnym wyciągiem OSM i atrybucją otwiera published/r01/v01/manifest.json. Poniżej fragment indeksu dla jednego dnia i telefonu. Ścieżki są względne wobec manifestu. Pliki GPS obejmują doby UTC.
 
 ```json
 {
-  "schema_version": 1, "run_id": "r01", "release_id": "v01",
+  "schema_version": 3, "run_id": "r01", "release_id": "v01",
   "rules_version": "baseline-01", "timezone": "America/New_York",
   "basemap": "district.geojson",
   "attribution": "© OpenStreetMap contributors",
@@ -52,9 +52,9 @@ Wariant z lokalnym wyciągiem OSM i atrybucją otwiera published/r01/v01/manifes
       "phone_id": "p017",
       "profile": "profiles/2026-03-02/p017.json",
       "events": "events/2026-03-02/p017.json",
-      "gps_hours": [
-        {"start_ms": 1772449200000, "path": "gps/p017/2026-03-02T11Z.json"},
-        {"start_ms": 1772452800000, "path": "gps/p017/2026-03-02T12Z.json"}
+      "gps_days": [
+        {"start_ms": 1772409600000, "path": "gps/p017/2026-03-02.json"},
+        {"start_ms": 1772496000000, "path": "gps/p017/2026-03-03.json"}
       ]
     }]
   }]
@@ -78,7 +78,7 @@ Przykład profilu. Wartość 0,8261 wyświetlamy jako wynik rankingu. Obok niej 
     "anchor_min": 240, "p10_min": 165, "p50_min": 180,
     "p90_min": 201, "sample_days": 16
   },
-  "today": {"home_exit_ms": 1772452800000, "wake_up_ms": null},
+  "today": {"home_exit_ms": 1772496000000, "wake_up_ms": null},
   "route": {
     "route_id": "R2", "from_place_id": "M3", "to_place_id": "M8",
     "trips": 12, "classified_trips": 16, "unclassified_trips": 2
@@ -100,7 +100,7 @@ Plik dowodów łączy klucz tabeli z przedziałem próbek potrzebnych do odtworz
   "items": [{
     "source_table": "features.visits", "source_id": "V901",
     "phone_id": "p017", "direction": "supports", "feature": "long_stay",
-    "start_ms": 1772416800000, "end_ms": 1772452800000,
+    "start_ms": 1772416800000, "end_ms": 1772496000000,
     "review_start_ms": 1772452770000, "review_end_ms": 1772453100001
   }]
 }
@@ -111,9 +111,9 @@ Fragment godzinnego pliku z 12:00 UTC. W widoku miejsca można dodatkowo otworzy
 ```json
 {
   "run_id": "r01", "release_id": "v01", "phone_id": "p017",
-  "start_ms": 1772452800000, "end_ms": 1772456400000,
+  "start_ms": 1772496000000, "end_ms": 1772456400000,
   "points": [
-    {"measured_ms": 1772452800000, "lat_deg": 40.75036,
+    {"measured_ms": 1772496000000, "lat_deg": 40.75036,
      "lon_deg": -73.99, "accuracy_m": 10.0, "available_ms": 1772521200000}
   ]
 }
@@ -174,25 +174,33 @@ Przykład rachunkowy dla 100 kwalifikujących się profili jednego dnia. Spośr�
 
 ## Pierwsze wydanie lokalne
 
-[Publisher](../internal/release/publish.go) publikuje jeden dzień końcowy i kontekst historyczny w profilu. Zapisuje osobne pliki godzin GPS w UTC, wizyt, przejazdów, epizodów, ocen miejsc i prognoz. Wycinki do przeglądu wyjść zawierają początek i koniec przeglądu oraz klucz wizyty. Agregaty wspierające ocenę miejsca znajdują się w `votes`. Pełne surowe ślady z poprzednich dni i etykiety przyszłego celu nie wchodzą do eksportu. Metryki oceny są oddzielone od rekordów decyzji.
+[Publisher](../internal/release/publish.go) publikuje końcowy stan ocen miejsc oraz pełną historię symulacji. Zapisuje osobne pliki dobowe GPS w UTC dla każdego telefonu oraz pliki wizyt, przejazdów, epizodów, ocen miejsc i prognoz. Wycinki do przeglądu wyjść zawierają początek i koniec przeglądu oraz klucz wizyty. Agregaty wspierające ocenę miejsca znajdują się w `votes`. Etykiety przyszłego celu nie wchodzą do eksportu. Metryki oceny są oddzielone od rekordów decyzji.
 
-Manifest v1 zawiera mapę SHA-256 dla każdego wycinka. [Odczyt](../internal/release/load.go) sprawdza listę referencji, zgodność wydania, czasu odcięcia, telefonu i skróty. Pomija pliki niezależnej oceny spoza manifestu. Testy obejmują awarię przed zapisem manifestu, uszkodzenie pliku i odwołanie do innej wersji. Lokalny system plików zapewnia atomową zmianę wskaźnika. W AWS potrzebujemy warunkowej zmiany wskaźnika S3, oddzielnych prefiksów prób i integracji Step Functions. Nie uruchomiono tej ścieżki.
+Manifest v3 zawiera mapę SHA-256 dla każdego wycinka. [Odczyt](../internal/release/load.go) sprawdza listę referencji, zgodność wydania, czasu odcięcia, telefonu i skróty. Pomija pliki niezależnej oceny spoza manifestu. Testy obejmują awarię przed zapisem manifestu, uszkodzenie pliku i odwołanie do innej wersji. Lokalny system plików zapewnia atomową zmianę wskaźnika. W AWS potrzebujemy warunkowej zmiany wskaźnika S3, oddzielnych prefiksów prób i integracji Step Functions. Nie uruchomiono tej ścieżki.
 
 ## Dashboard i REST API
 
-Serwer Vite przekazuje żądania `/api` do [API w Go](../cmd/dashboard-api/main.go) na 127.0.0.1:8080. Oba serwery są przeznaczone wyłącznie do lokalnego dev, bez uwierzytelniania. Nie wystawiaj ich do sieci. Podkład pochodzi z [lokalnego wycinka OpenStreetMap](../testdata/nyc/README.md).
+Vite przekazuje żądania do [lokalnego API Go](../cmd/dashboard-api) na 127.0.0.1:8080. API sprawdza sumy i referencje przy starcie i przypina wydanie z `out/active` do restartu. Niepełne wydanie blokuje start. Odpowiedzi mają `Cache-Control: no-store`. Błąd pobierania filtra pozostawia ostatni poprawny wynik. Podkład to [lokalny wycinek OSM](../testdata/nyc/README.md).
 
-`GET /api/v1/releases/active` odczytuje raz wskaźnik `out/active` dla danego żądania i sprawdza wydanie przez `release.Load`. Odpowiedź 200 to obiekt JSON zawierający manifest v1 i wyłącznie zweryfikowane wycinki pod ich ścieżkami. Fragment odpowiedzi wygląda tak
+- `GET /api/v1/workspace` udostępnia czas, rejony i geografię. Tylko symulacja zawiera manifest i katalog postaci. [Symulacja populacji](population.md) używa rejestru Raw z przypisaniami telefonów. Wiek służy do porównań grup, a narodowość i zajęcie do wyszukiwania postaci. Starszy [scenariusz regresyjny](../internal/demo/people.go) przypisuje urządzenie `p017` Jonesowi.
+- `GET /api/v1/population?region=Chelsea&movement=long` zwraca szeregi godzinowe, rozkłady, skupiska, MAE i korelację. Opcjonalne powtarzalne `cell=-1:2` ogranicza wynik do wskazanych pól. `from` i `until` to para granic godzin w ms UTC, koniec wyłączny. API wyznacza pola, skupiska, MAE i korelację w przedziale, a klient pokazuje odpowiedni fragment historii. Wybór skupiska zachowuje jego pola przy zmianie godziny. Skład grupy może się zmienić.
+- `GET /api/v1/devices/p017?from=1770008400000&until=1770094800000` pobiera historię pierwszego dnia lokalnego. Obie granice muszą wskazywać pełne godziny w wydaniu. Brak obu oznacza całe wydanie. Odpowiedź zawiera `profile`, `events`, `evidence` i `points`. Przejazdy przecinające zakres zachowują pełny czas i dystans. Próbki, okna dowodowe, czas postoju i współobecność dotyczą wyłącznie zakresu z wyłącznym końcem. Liczymy zakończone wizyty przecinające zakres. Powtarzalny przejazd wymaga wyjazdów z tej samej lokalizacji do tego samego celu w co najmniej dwóch różnych dniach lokalnych w zakresie. Hipotezy domu i pracy dotyczą wydania.
+- Szczegóły i `GET /api/v1/releases/active` wymagają `-synthetic`, wersji 3 i przypiętego SHA-256 manifestu wejścia. Odczyt v1 pozostaje dostępny do weryfikacji archiwów. Aby zmienić wersję, wykonaj `make test-local` i uruchom dashboard ponownie. Pakiet aktywnego wydania pomija precyzyjne pliki GPS. Po weryfikacji startowej API odczytuje na żądanie tylko partycje telefonu przecinające zakres i ponownie sprawdza ich skróty. Uszkodzenie pliku zwraca HTTP 503.
+- Poza tą symulacją publikacja v2 obejmuje wyłącznie manifest, podkład i `population/hourly.json`. Przykład pola w pliku populacji to `"view_v1":{"Start":1772514000000,"End":1772600400000,"Groups":[]}`. Grupa ma godzinę `HourMS`, indeksy `X,Y`, klasę `Movement` i liczność `Count`. Przed zapisem odrzucamy grupy poniżej 10 urządzeń w każdym rozłącznym przekroju godzina × pole × klasa. Nie publikujemy sum uzupełniających. API powtarza kontrolę przed filtrowaniem. Wyniki opisują widoczną część populacji. Całkowity brak widocznych grup w godzinie oznacza brak danych (`Total=-1`). Wersja 3 zawiera `view_v1` z członkostwem i przebiegiem GPS wyłącznie dla symulacji. Starsze wydania wymagają ponownego przeliczenia.
+- API bez flagi wymaga lokalnej zmiennej `SENTINEL_PASSWORD` i HTTP Basic dla użytkownika `sentinel`. Oba serwery służą wyłącznie do lokalnego dev. Wydawca i podkład muszą być zaufane. Próg nie chroni przed wszystkimi atakami przez porównywanie wydań. Przed dostępem sieciowym potrzebne są TLS, autoryzacja ról i ocena ryzyka ponownej identyfikacji.
 
-```json
-{"manifest.json":{"schema_version":1,"run_id":"nyc","release_id":"v01"}}
-```
+### Historia i obiekty symulacji
 
-Przy braku lub niespójności wydania API zwraca 503 i `{"error":"release_unavailable"}`. Klient pozwala powtórzyć odczyt. Odpowiedzi mają `Cache-Control: no-store`. Zmiany niezgodne z v1 wymagają nowej wersji ścieżki API.
+- `GET /api/v1/tracks/1772542800000` zwraca słownik urządzeń z posortowanymi próbkami `[ms UTC, x w dm, y w dm]` oraz pierwszą próbką kolejnej godziny do interpolacji na granicy. Klient pobiera wybraną godzinę i następną. Interpolacja liniowa wymaga dwóch próbek odległych o najwyżej 45 sekund. Poza nimi mapa pokazuje ostatnią znaną pozycję przez najwyżej 45 sekund od pomiaru, a potem punkt znika. Każdy telefon ma własny punkt również podczas postoju. Położenie dotyczy chwili, kolor i przypisanie do pola dotyczą całej godziny. Kliknięcie punktu wybiera pola końcowe grupy.
+- Parametry `cohort=moving`, `cohort=young`, `cohort=middle` lub `cohort=older` można łączyć z ruchem, regionem, początkiem przepływu `origin`, polem, miejscem `place` i czasem. Przykład to `GET /api/v1/population?cohort=middle&movement=long`. Przedziały 18–44, 30–59 i 45–120 nakładają się. Nie tworzymy grup dla nieletnich. Widok urządzeń liczy każdy telefon, a grupy wieku i liczby różnych osób używają klucza właściciela. W grupie wieku liczy się pierwsza pasująca obserwacja właściciela w godzinie według uporządkowanych pól i klasy ruchu. Dla wieku pomijamy godziny, w których niepusta klasa ruchu lub bezruchu liczy mniej niż 10 osób. Nie udostępniamy w tym wyniku członkostwa, GPS ani miejsc. Wspólne osoby i zasięg regionalny podajemy od 10 różnych osób w przedziale. Dla grup wieku mapa pokazuje liczbę różnych osób w całym wybranym okresie w punktach odniesienia rejonów, także gdy wynik godzinowy jest ukryty. Jedna osoba może wystąpić w kilku rejonach. Filtr `device` jest niedostępny z grupą wieku. Dane indywidualne pozostają dostępne osobno w symulacji.
+- Punkty z [wycinka OSM](../testdata/nyc/README.md) łączymy przestrzennie z historią w Go. Dla urządzenia w godzinie liczy się pierwsza obserwowana bliskość centrum POI do 80 m trwająca co najmniej 5 min, bez przerwy powyżej 45 s. Ranking mierzy telefonogodziny w pobliżu miejsca. Nie jest liczbą wejść ani potwierdzeniem relacji z obiektem. Dłuższy postój może wystąpić w kilku godzinach. Klasyfikacja pochodzi z bieżącego wycinka OSM.
+- Porównanie wyróżnia przypięty szereg na wspólnej osi. Historia zachowuje ostatnich 20 wyborów w pamięci karty. Po zmianie danych OSM uruchom API ponownie. Dla wcześniejszych wydań bez historii wykonaj `make test-local`.
 
-React pobiera całe wydanie przy wejściu na stronę. Przełączanie widoków nie miesza wersji i nie wymaga kolejnych zapytań. Po publikacji odśwież stronę. Jedna odpowiedź obejmuje około 14 MB w lokalnym demo. Przed zwiększeniem skali warto zmierzyć transfer i zużycie pamięci oraz rozważyć odczyt godzin na żądanie z identyfikatorem konkretnego wydania.
+### Interpretacja
 
-Suwak zmienia czas pomiarów w ostatnim dniu wydania. Gęstość i prognozy dotyczą całej wskazanej godziny. Profile i pełne trasy uwzględniają dane do zamknięcia dnia. Ranking następnych miejsc pokazuje ostatnią decyzję do chwili wybranej na suwaku. Przesuwanie czasu nie uruchamia analityki w przeglądarce.
+[Agregator Go](../internal/population) uwzględnia wiarygodne pomiary Clean dostępne do końca godziny. Jeden telefon ma jedno pole 250 m według ostatniej pozycji. Nazwa rejonu pochodzi z najbliższego punktu orientacyjnego. Skupiska to spójne składowe zajętych pól stykających się bokiem lub rogiem. Gęstość dotyczy powierzchni zajętych pól. Łuk łączy rejon początkowej próbki z końcowym. Jaśniejszy koniec wskazuje cel. Mapa pokazuje do czterech największych przepływów, wymagających przynajmniej dwóch urządzeń w tej samej klasie, godzinie i kierunku. Ranking sumuje przejścia w przedziale, także kolejne przejścia tego samego urządzenia. Przemieszczenie od 100 m do poniżej 1 km to ruch lokalny, od 1 km daleki. Odstęp skrajnych próbek poniżej 30 minut daje klasę niepełną. Obserwacja telefonu nie oznacza potwierdzonej obecności człowieka.
+
+Prognoza liczby telefonów w ruchu wykorzystuje średnią dla tej samej lokalnej godziny z poprzednich 28 dób przy minimum 7 dostępnych wartościach. P10 i P90 to empiryczne kwantyle historyczne. Nie gwarantują pokrycia przyszłych obserwacji. MAE to średni błąd bezwzględny na dostępnych godzinach oceny. Współczynnik Pearsona porównuje ruch z poprzednią dobą przy minimum trzech parach i zmienności obu szeregów. Jednostronny sygnał wzrostu ma rangę (1 + liczba wartości historycznych ≥ obserwacja) / (1 + liczba próbek) do 0,05. To wskaźnik eksploracyjny bez korekty wielu porównań. Rytm tygodniowy i skorelowane dni ograniczają jego interpretację. Starszy model SQL prognozuje urządzeniominuty, więc jego MAE ma inną jednostkę.
 
 Opcjonalny plik ewaluatora służy wyłącznie do nałożenia znanych miejsc na ślad. Przykład formatu z umownym punktem testowym
 

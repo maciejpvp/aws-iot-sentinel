@@ -18,7 +18,6 @@ import (
 )
 
 const JobKey = "control/nyc/clean-job.json"
-const LastDay = "2026-03-03"
 
 type xy [2]float64
 type path []xy
@@ -71,13 +70,17 @@ func Generate(ctx context.Context, dst jobs.Destination) error {
 	begin, _ := time.ParseInLocation(time.DateOnly, req.FromLocalDate, loc)
 	end, _ := time.ParseInLocation(time.DateOnly, req.UntilLocalDate, loc)
 	rng := rand.New(rand.NewPCG(42, 1))
+	roster := Devices()
 	var buf bytes.Buffer
 	for t := begin; t.Before(end); t = t.Add(5 * time.Minute) {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		buf.Reset()
-		for i := -1; i < len(paths); i++ {
+		for i := -1; i < Population; i++ {
+			if i == 41 {
+				continue
+			}
 			index := max(i, 0)
 			id := fmt.Sprintf("p%03d", index+1)
 			if i == -1 {
@@ -87,7 +90,11 @@ func Generate(ctx context.Context, dst jobs.Destination) error {
 			} else if i == 16 {
 				id = "p001"
 			}
-			route := paths[index].Weekday
+			device, ok := roster[id]
+			if !ok {
+				return fmt.Errorf("unassigned fixture device")
+			}
+			route := paths[index%len(paths)].Weekday
 			day := int(t.Sub(begin).Hours() / 24)
 			start := 8*60 + (index * 19 % 46) - 18 + (day*7+index*3)%11
 			back := 17*60 + (index * 13 % 60)
@@ -96,13 +103,18 @@ func Generate(ctx context.Context, dst jobs.Destination) error {
 				back = 17*60 + 15
 			}
 			if t.Weekday() == time.Saturday || t.Weekday() == time.Sunday || (day+index)%13 == 0 {
-				route = paths[index].Weekend
+				route = paths[index%len(paths)].Weekend
 				start += 170
 				back -= 100
 			}
 			if i == -1 && day%4 == 0 {
 				route = paths[2].Weekday
 				start += 24
+			}
+			if index >= len(paths) {
+				shift := index*53%241 - 120
+				start += shift
+				back += shift + index*17%61 - 30
 			}
 			duration := 22 + index%9
 			for second := 0; second < 300; second += 15 {
@@ -118,6 +130,14 @@ func Generate(ctx context.Context, dst jobs.Destination) error {
 				if index == 6 && minute >= 730 && minute < 761 {
 					continue
 				}
+				if index >= len(paths) {
+					// Vary endpoints along the street polyline without shifting tracks off the road.
+					a, b := float64(1+index%7)*.024, 1-float64(1+index%9)*.021
+					if index%2 == 1 {
+						a, b = b, a
+					}
+					f = a + (b-a)*f
+				}
 				p := route.at(f)
 				accuracy := float64(6 + rng.IntN(10))
 				if rng.IntN(160) == 0 {
@@ -127,7 +147,7 @@ func Generate(ctx context.Context, dst jobs.Destination) error {
 				if i == -1 {
 					delta = 0.00008
 				}
-				row := v1.Position{PhoneID: id, MeasuredMS: instant.UnixMilli(), AccuracyM: accuracy,
+				row := v1.Position{PhoneID: device.ID, MeasuredMS: instant.UnixMilli(), AccuracyM: accuracy,
 					LonDeg: math.Round((p[0]+delta+rng.NormFloat64()*.000021)*1e7) / 1e7,
 					LatDeg: math.Round((p[1]+rng.NormFloat64()*.000017)*1e7) / 1e7}
 				b, err := json.Marshal(row)

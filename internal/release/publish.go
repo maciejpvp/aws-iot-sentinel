@@ -21,15 +21,18 @@ import (
 
 	"github.com/maciejpvp/aws-iot-sentinel/configs"
 	v1 "github.com/maciejpvp/aws-iot-sentinel/contracts/v1"
+	"github.com/maciejpvp/aws-iot-sentinel/internal/demo"
 	"github.com/maciejpvp/aws-iot-sentinel/internal/jobs"
 	"github.com/maciejpvp/aws-iot-sentinel/internal/mobility"
+	"github.com/maciejpvp/aws-iot-sentinel/internal/population"
 )
 
 type record map[string]any
 
 type Publisher struct {
-	Source jobs.Source
-	Store  interface {
+	SyntheticPin string
+	Source       jobs.Source
+	Store        interface {
 		jobs.Source
 		jobs.Destination
 	}
@@ -86,7 +89,7 @@ func (p Publisher) Run(ctx context.Context, key, date string, basemap []byte) (s
 	if err != nil {
 		return "", err
 	}
-	if json.Unmarshal(data, &m) != nil || m.ValidateRequest() != nil || m.ValidatePartitions() != nil || key != m.ManifestKey() || m.RulesVersion != p.Rules.Version {
+	if json.Unmarshal(data, &m) != nil || m.ValidateRequest() != nil || m.ValidatePartitions() != nil || key != m.ManifestKey() || m.RulesVersion != p.Rules.Version || date < m.FromLocalDate || date >= m.UntilLocalDate {
 		return "", jobs.ErrInvalid
 	}
 	loc, err := time.LoadLocation(p.Rules.Timezone)
@@ -105,24 +108,85 @@ func (p Publisher) Run(ctx context.Context, key, date string, basemap []byte) (s
 	if err = e.save(ctx, "district.geojson", geo); err != nil {
 		return "", err
 	}
+	builder := population.Builder{View: population.View{Start: day.Start.UnixMilli(), End: day.End.UnixMilli()}, Synthetic: demo.Trusted(m.InputSHA256, p.SyntheticPin)}
+	if !builder.Synthetic {
+		from := day.Start.AddDate(0, 0, -28).UTC().Format(time.DateOnly)
+		until := day.End.Add(-time.Millisecond).UTC().Format(time.DateOnly)
+		for _, part := range m.Partitions {
+			if part.EventDate < from || part.EventDate > until {
+				continue
+			}
+			err := jobs.ScanClean(ctx, p.Source, part, func(row v1.CleanPosition) error {
+				if row.PhoneID == "" || row.AvailableMS <= 0 || !(row.AccuracyM > 0) || math.IsNaN(row.XM+row.YM) || math.IsInf(row.XM+row.YM, 0) {
+					return jobs.ErrInvalid
+				}
+				if row.AccuracyM <= p.Rules.MaxAccuracyM {
+					builder.Observe(row)
+				}
+				return nil
+			})
+			if err != nil {
+				return "", err
+			}
+		}
+		const path = "population/hourly.json"
+		if err := e.save(ctx, path, record{"view_v1": builder.Finish()}); err != nil {
+			return "", err
+		}
+		manifest := record{"schema_version": 2, "timezone": loc.String(), "rules_version": m.RulesVersion, "basemap": "district.geojson", "population": path, "sha256": e.hashes, "days": []record{{"local_date": date}}}
+		if err := e.save(ctx, "manifest.json", manifest); err != nil {
+			return "", err
+		}
+		return e.prefix + "manifest.json", nil
+	}
+	var devices map[string]v1.Device
+	if m.InputSHA256 != demo.InputSHA256 {
+		raw, err := read(ctx, p.Source, m.InputManifest)
+		if err != nil {
+			return "", err
+		}
+		manifest, err := v1.DecodeManifest(raw)
+		if err != nil || digest(raw) != m.InputSHA256 || manifest.Source != "fixture" || manifest.EntitiesSHA256 == "" {
+			return "", jobs.ErrInvalid
+		}
+		devices, err = jobs.Registry(ctx, p.Source, manifest)
+		if err != nil {
+			return "", err
+		}
+	}
 	tables := map[string][]record{}
-	for _, name := range []string{"hourly", "activity", "metrics", "claims", "workplaces", "votes", "rhythm", "next_place", "departures", "pair_day", "flows"} {
+	for _, name := range []string{"hourly", "activity", "metrics", "claims", "workplaces", "votes", "rhythm", "next_place", "departures", "flows"} {
 		tables[name], err = e.table(ctx, name)
 		if err != nil {
 			return "", fmt.Errorf("read %s: %w", name, err)
 		}
 	}
-	if len(tables["hourly"]) == 0 || len(tables["metrics"]) == 0 {
+	if len(tables["hourly"]) == 0 || (devices == nil && len(tables["metrics"]) == 0) {
 		return "", jobs.ErrIncomplete
-	}
-	if err = e.save(ctx, "population/hourly.json", record{"hours": tables["hourly"], "flows": tables["flows"]}); err != nil {
-		return "", err
 	}
 	if err = e.save(ctx, "predictions/index.json", record{"activity": tables["activity"], "metrics": tables["metrics"]}); err != nil {
 		return "", err
 	}
-	phones, err := e.phones(ctx, tables)
+
+	begin, err := time.ParseInLocation(time.DateOnly, m.FromLocalDate, loc)
 	if err != nil {
+		return "", err
+	}
+	builder.Start = begin.UnixMilli()
+	phones, err := e.phones(ctx, tables, &builder)
+	if err != nil {
+		return "", err
+	}
+	doc := record{"hours": tables["hourly"], "flows": tables["flows"], "view_v1": builder.Finish()}
+	if devices != nil {
+		for _, ref := range phones {
+			if devices[ref["phone_id"].(string)].ID == "" {
+				return "", jobs.ErrInvalid
+			}
+		}
+		doc["devices"] = devices
+	}
+	if err = e.save(ctx, "population/hourly.json", doc); err != nil {
 		return "", err
 	}
 	cells, err := e.cells(tables)
@@ -133,7 +197,7 @@ func (p Publisher) Run(ctx context.Context, key, date string, basemap []byte) (s
 	if err = e.save(ctx, city, record{"start_ms": day.Start.UnixMilli(), "end_ms": day.End.UnixMilli(), "cells": cells, "cell_size_m": 250}); err != nil {
 		return "", err
 	}
-	manifest := record{"schema_version": 1, "rules_version": m.RulesVersion, "timezone": p.Rules.Timezone, "input_sha256": m.InputSHA256,
+	manifest := record{"schema_version": 3, "rules_version": m.RulesVersion, "timezone": p.Rules.Timezone, "input_sha256": m.InputSHA256,
 		"basemap": "district.geojson", "attribution": "© OpenStreetMap contributors", "population": "population/hourly.json", "predictions": "predictions/index.json",
 		"clean_rows": m.CleanRows, "raw_rows": m.RawRows, "from_local_date": m.FromLocalDate, "sha256": e.hashes,
 		"days": []record{{"local_date": date, "as_of_ms": day.CutoffMS, "city": city, "phones": phones}}}
@@ -165,10 +229,7 @@ func (e edition) table(ctx context.Context, name string) ([]record, error) {
 				continue
 			}
 		}
-		if name == "next_place" && (row["local_date"] != e.date || row["model"] != "transitions-v1") {
-			continue
-		}
-		if name == "pair_day" && row["local_date"] != e.date {
+		if name == "next_place" && row["model"] != "transitions-v1" {
 			continue
 		}
 		delete(row, "actual")
@@ -213,7 +274,7 @@ func selectPhone(rows []record, id string) []record {
 	return result
 }
 
-func (e edition) phones(ctx context.Context, tables map[string][]record) ([]record, error) {
+func (e edition) phones(ctx context.Context, tables map[string][]record, builder *population.Builder) ([]record, error) {
 	data, err := read(ctx, e.Source, "features/encounters/part.parquet")
 	if err != nil {
 		return nil, err
@@ -222,46 +283,54 @@ func (e edition) phones(ctx context.Context, tables map[string][]record) ([]reco
 	if err != nil {
 		return nil, err
 	}
-	gps := map[string]map[int64][]record{}
+	days := map[string][]record{}
+	points := map[string][]GPSPoint{}
+	var date int64
+	flush := func() error {
+		for id, ps := range points {
+			path := "gps/" + id + "/" + time.UnixMilli(date).UTC().Format(time.DateOnly) + ".json"
+			if err := e.save(ctx, path, record{"phone_id": id, "start_ms": date, "points": ps}); err != nil {
+				return err
+			}
+			days[id] = append(days[id], record{"start_ms": date, "path": path})
+		}
+		clear(points)
+		return nil
+	}
 	job := jobs.VisitJob{Input: e.Source, Rules: e.Rules, Observe: func(p v1.CleanPosition) error {
-		if p.MeasuredMS < e.day.Start.UnixMilli() {
-			return nil
+		builder.Observe(p)
+		// Clean partitions arrive in UTC order, even when devices are interleaved.
+		day := p.MeasuredMS / DayMS * DayMS
+		if day != date {
+			if err := flush(); err != nil {
+				return err
+			}
+			date = day
 		}
-		id := p.PhoneID
-		if gps[id] == nil {
-			gps[id] = map[int64][]record{}
-		}
-		hour := p.MeasuredMS / 3600000 * 3600000
-		gps[id][hour] = append(gps[id][hour], record{"measured_ms": p.MeasuredMS, "available_ms": p.AvailableMS, "lat_deg": p.LatDeg, "lon_deg": p.LonDeg, "accuracy_m": p.AccuracyM})
+		points[p.PhoneID] = append(points[p.PhoneID], GPSPoint{p.MeasuredMS, p.AvailableMS, p.LatDeg, p.LonDeg, p.AccuracyM})
 		return nil
 	}}
 	s, err := job.Run(ctx, e.clean.ManifestKey(), e.date)
 	if err != nil {
 		return nil, err
 	}
+	if err = flush(); err != nil {
+		return nil, err
+	}
 	var ids []string
-	for id := range gps {
+	for id := range days {
 		ids = append(ids, id)
 	}
 	slices.Sort(ids)
 	if len(ids) == 0 {
 		return nil, jobs.ErrIncomplete
 	}
+	exits := map[string]*int64{}
+	for _, x := range s.Exits {
+		exits[x.VisitID] = x.ConfirmedMS
+	}
 	var phones []record
 	for _, id := range ids {
-		var hours []record
-		for t := e.day.Start.UTC().Truncate(time.Hour); t.Before(e.day.End); t = t.Add(time.Hour) {
-			ms := t.UnixMilli()
-			pts := gps[id][ms]
-			if len(pts) == 0 {
-				continue
-			}
-			file := "gps/" + id + "/" + t.Format("2006-01-02T15Z") + ".json"
-			if err := e.save(ctx, file, record{"phone_id": id, "start_ms": ms, "end_ms": ms + 3600000, "points": pts}); err != nil {
-				return nil, err
-			}
-			hours = append(hours, record{"start_ms": ms, "path": file})
-		}
 		profile := "profiles/" + e.date + "/" + id + ".json"
 		events := "events/" + e.date + "/" + id + ".json"
 		evidence := "evidence/" + id + ".json"
@@ -272,14 +341,10 @@ func (e edition) phones(ctx context.Context, tables map[string][]record) ([]reco
 				places = append(places, record{"place_id": place.PlaceID, "lat_deg": lat, "lon_deg": lon, "radius_p90_m": place.RadiusP90M, "visit_days": place.VisitDays, "dwell_s": place.DwellS})
 			}
 		}
-		exits := map[string]*int64{}
-		for _, x := range s.Exits {
-			exits[x.VisitID] = x.ConfirmedMS
-		}
 		visits := []v1.Visit{}
 		items := []record{}
 		for _, v := range s.Visits {
-			if v.PhoneID != id || v.EndMS != nil && *v.EndMS <= e.day.Start.UnixMilli() {
+			if v.PhoneID != id {
 				continue
 			}
 			visits = append(visits, v)
@@ -287,18 +352,18 @@ func (e edition) phones(ctx context.Context, tables map[string][]record) ([]reco
 				continue
 			}
 			items = append(items, record{"source_table": "features.visits", "source_id": v.VisitID, "phone_id": id, "start_ms": v.StartMS, "end_ms": *v.EndMS,
-				"review_start_ms": max(e.day.Start.UnixMilli(), *v.EndMS-30000), "review_end_ms": *exits[v.VisitID] + 1})
+				"review_start_ms": max(builder.Start, *v.EndMS-30000), "review_end_ms": *exits[v.VisitID] + 1})
 		}
 		encounters := []v1.Encounter{}
 		for _, a := range episodes {
-			if (a.PhoneA == id || a.PhoneB == id) && a.EndMS > e.day.Start.UnixMilli() && a.StartMS < e.day.End.UnixMilli() {
+			if (a.PhoneA == id || a.PhoneB == id) && a.EndMS > builder.Start && a.StartMS < e.day.End.UnixMilli() {
 				encounters = append(encounters, a)
 			}
 		}
 		if err = e.save(ctx, evidence, record{"phone_id": id, "items": items, "votes": selectPhone(tables["votes"], id)}); err != nil {
 			return nil, err
 		}
-		if err = e.save(ctx, events, record{"phone_id": id, "visits": visits, "encounters": encounters, "trips": selectPhone(tables["departures"], id), "pairs": selectPhone(tables["pair_day"], id)}); err != nil {
+		if err = e.save(ctx, events, record{"phone_id": id, "visits": visits, "encounters": encounters, "trips": selectPhone(tables["departures"], id)}); err != nil {
 			return nil, err
 		}
 		doc := record{"phone_id": id, "as_of_date": e.date, "places": places, "evidence_path": evidence, "rhythm": selectPhone(tables["rhythm"], id), "predictions": selectPhone(tables["next_place"], id)}
@@ -316,7 +381,7 @@ func (e edition) phones(ctx context.Context, tables map[string][]record) ([]reco
 		if err = e.save(ctx, profile, doc); err != nil {
 			return nil, err
 		}
-		phones = append(phones, record{"phone_id": id, "profile": profile, "events": events, "gps_hours": hours})
+		phones = append(phones, record{"phone_id": id, "profile": profile, "events": events, "gps_days": days[id]})
 	}
 	return phones, nil
 }

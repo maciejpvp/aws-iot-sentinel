@@ -3,7 +3,9 @@ package main
 
 import (
 	"context"
+	"crypto/subtle"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"log"
 	"net/http"
@@ -16,7 +18,7 @@ import (
 	"github.com/maciejpvp/aws-iot-sentinel/internal/release"
 )
 
-func active(ctx context.Context) (map[string]json.RawMessage, error) {
+func active() (*os.Root, error) {
 	data, err := os.ReadFile("out/active")
 	if err != nil {
 		return nil, err
@@ -29,8 +31,7 @@ func active(ctx context.Context) (map[string]json.RawMessage, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer root.Close()
-	return release.Load(ctx, adapters.Files{Root: root})
+	return root, nil
 }
 
 func routes(load func(context.Context) (map[string]json.RawMessage, error)) http.Handler {
@@ -52,7 +53,46 @@ func routes(load func(context.Context) (map[string]json.RawMessage, error)) http
 	return mux
 }
 
+func protected(api http.Handler, password string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		user, pass, ok := r.BasicAuth()
+		if !ok || password == "" || user != "sentinel" || subtle.ConstantTimeCompare([]byte(password), []byte(pass)) != 1 {
+			w.Header().Set("WWW-Authenticate", `Basic realm="Sentinel"`)
+			http.Error(w, "authentication required", http.StatusUnauthorized)
+			return
+		}
+		api.ServeHTTP(w, r)
+	})
+}
+
 func main() {
-	srv := http.Server{Addr: "127.0.0.1:8080", Handler: routes(active), ReadHeaderTimeout: 5 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
+	synthetic := flag.Bool("synthetic", false, "enable details only for the pinned local fixture")
+	flag.Parse()
+	password := os.Getenv("SENTINEL_PASSWORD")
+	if !*synthetic && password == "" {
+		log.Fatal("aggregate access requires SENTINEL_PASSWORD")
+	}
+	root, err := active()
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer root.Close()
+	store := adapters.Files{Root: root}
+	files, err := release.Load(context.Background(), store)
+	if err != nil {
+		log.Fatal(err)
+	}
+	api, err := workspace(files, *synthetic, store)
+	if err != nil {
+		log.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	if *synthetic {
+		mux.Handle("/api/v1/releases/active", routes(func(context.Context) (map[string]json.RawMessage, error) { return files, nil }))
+	} else {
+		api = protected(api, password)
+	}
+	mux.Handle("/", api)
+	srv := http.Server{Addr: "127.0.0.1:8080", Handler: mux, ReadHeaderTimeout: 5 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
 	log.Fatal(srv.ListenAndServe())
 }

@@ -121,7 +121,41 @@ func sqlStage(ctx context.Context, root *os.Root, server trino) error {
 		if err := server.query(ctx, "DROP TABLE IF EXISTS "+name, nil); err != nil {
 			return err
 		}
-		if err := server.query(ctx, "CREATE TABLE "+name+" WITH (format='PARQUET') AS "+string(query), nil); err != nil {
+		statement := "CREATE TABLE " + name + " WITH (format='PARQUET') AS "
+		if name == "minutes" {
+			// Each UTC partition contains complete minute windows. Bound Trino's ranking state.
+			raw, err := root.ReadFile("control/nyc/v01/clean.json")
+			if err != nil {
+				return err
+			}
+			var m struct {
+				Partitions []struct {
+					Date string `json:"event_date"`
+				} `json:"partitions"`
+			}
+			if err = json.Unmarshal(raw, &m); err != nil {
+				return err
+			}
+			for i := 0; i < len(m.Partitions); i += 4 {
+				var paths []string
+				var first, last time.Time
+				for _, p := range m.Partitions[i:min(i+4, len(m.Partitions))] {
+					if last, err = time.Parse(time.DateOnly, p.Date); err != nil {
+						return err
+					}
+					if first.IsZero() {
+						first = last
+					}
+					paths = append(paths, "'"+p.Date+".parquet'")
+				}
+				// Let Parquet skip unrelated row groups before evaluating the path filter.
+				source := fmt.Sprintf(`(SELECT * FROM positions WHERE measured_ms >= %d AND measured_ms < %d AND regexp_extract("$path", '[^/]+$') IN (%s))`, first.UnixMilli(), last.AddDate(0, 0, 1).UnixMilli(), strings.Join(paths, ","))
+				if err = server.query(ctx, statement+strings.Replace(string(query), "FROM positions", "FROM "+source, 1), nil); err != nil {
+					return err
+				}
+				statement = "INSERT INTO minutes "
+			}
+		} else if err := server.query(ctx, statement+string(query), nil); err != nil {
 			return err
 		}
 		if name == "next_place" {

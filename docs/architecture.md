@@ -56,3 +56,11 @@ W pierwszym teście podstawiamy zawartość jeziora. Nie podstawiamy wyników ob
 ## Pomiar kosztu i poprawności
 
 Zaczynamy od 7 dni dla pełnej populacji. Rejestrujemy skanowane bajty Athena, czas vCPU i zajętość pamięci zadań Batch, wykorzystanie dysku tymczasowego, liczbę i rozmiar obiektów, czas wykonania i liczbę porównań par. W teście wejścia osobno mierzymy wolumen MQTT i Firehose. [CTAS i INSERT INTO](https://docs.aws.amazon.com/athena/latest/ug/ctas-insert-into.html) dzielimy na zapisy do 100 partycji. 84 dni lokalne w Nowym Jorku przecinają 85 dat UTC. Przed serią eksperymentów ustalamy limit skanowania i budżet.
+
+## Widok godzinowy populacji
+
+[Publikacja](publication.md#dashboard-i-rest-api) materializuje rozłączne grupy telefonu w godzinie. Dla symulacji wykorzystuje istniejący odczyt Clean. Ścieżka agregatowa pomija profile, pary i eksport GPS. Czyta tylko partycje UTC przecinające okno treningowe i dobę raportu. Wspólny czytnik sprawdza skrót, schemat i bilans Parquet. Agregator przechowuje skrajne próbki na urządzenie i godzinę jednej partycji, następnie zachowuje tylko grupy. Ponieważ granice godzin UTC nie przecinają partycji, można materializować je niezależnie.
+
+Wyjątek dla przypiętej symulacji obejmuje współrzędne w decymetrach z całego wydania. API indeksuje je przy starcie, udostępnia godzinami i utrzymuje w pamięci. Ścieżka v2 nie tworzy historii indywidualnej.
+
+API liczy statystyki na skompaktowanych grupach, bez skanowania GPS. Obecna implementacja przelicza okno przy publikacji i przechowuje wynik JSON w pamięci. Przy większej skali kolejnym etapem jest utrwalenie grup w Parquet ZSTD według daty UTC i wersji reguł, ponowne użycie partycji po skrócie Clean oraz odczyt przez Glue i Athenę. Zmiana partycji wymaga odtworzenia zależnych prognoz do 28 dni. Przed wdrożeniem mierzymy czas do publikacji, pamięć, bajty odczytane i p95 odpowiedzi dla filtrowanej doby.

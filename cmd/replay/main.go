@@ -9,6 +9,7 @@ import (
 	_ "time/tzdata"
 
 	"github.com/maciejpvp/aws-iot-sentinel/configs"
+	v1 "github.com/maciejpvp/aws-iot-sentinel/contracts/v1"
 	"github.com/maciejpvp/aws-iot-sentinel/internal/adapters"
 	"github.com/maciejpvp/aws-iot-sentinel/internal/demo"
 	"github.com/maciejpvp/aws-iot-sentinel/internal/jobs"
@@ -38,6 +39,19 @@ func run(ctx context.Context, stage, dir string) error {
 	}
 	defer root.Close()
 	store := adapters.Files{Root: root}
+	var lastDay string
+	if stage == "features" || stage == "publish" {
+		data, err := root.ReadFile(demo.JobKey)
+		if err != nil {
+			return err
+		}
+		req, err := v1.DecodeCleanRequest(data)
+		if err != nil {
+			return err
+		}
+		end, _ := time.Parse(time.DateOnly, req.UntilLocalDate)
+		lastDay = end.AddDate(0, 0, -1).Format(time.DateOnly)
+	}
 	switch stage {
 	case "verify":
 		_, err := release.Load(ctx, store)
@@ -49,8 +63,8 @@ func run(ctx context.Context, stage, dir string) error {
 		if err != nil {
 			return err
 		}
-		pub := release.Publisher{Source: store, Store: store, Rules: configs.BaselineMobility()}
-		key, err := pub.Run(ctx, "control/nyc/v01/clean.json", demo.LastDay, geo)
+		pub := release.Publisher{SyntheticPin: os.Getenv("SENTINEL_SYNTHETIC_SHA256"), Source: store, Store: store, Rules: configs.BaselineMobility()}
+		key, err := pub.Run(ctx, "control/nyc/v01/clean.json", lastDay, geo)
 		if err != nil {
 			return err
 		}
@@ -58,7 +72,7 @@ func run(ctx context.Context, stage, dir string) error {
 		return nil
 	case "features":
 		job := jobs.FeaturesJob{Input: store, Output: store, Rules: configs.BaselineMobility()}
-		result, err := job.Run(ctx, "control/nyc/v01/clean.json", demo.LastDay, "features")
+		result, err := job.Run(ctx, "control/nyc/v01/clean.json", lastDay, "features")
 		if err == nil {
 			fmt.Printf("stage=features visits=%d trips=%d routes=%d encounters=%d\n", result.Visits, result.Trips, result.Routes, result.Encounters)
 		}
@@ -67,6 +81,8 @@ func run(ctx context.Context, stage, dir string) error {
 		if err := demo.Generate(ctx, store); err != nil {
 			return err
 		}
+		fallthrough
+	case "clean":
 		job := jobs.CleanJob{Input: store, Output: store, Rules: configs.Baseline(), Shards: 8}
 		m, err := job.Run(ctx, demo.JobKey)
 		if err != nil {

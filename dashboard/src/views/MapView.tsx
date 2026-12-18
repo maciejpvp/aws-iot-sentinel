@@ -2,7 +2,10 @@ import { useRef, useState, useMemo, useLayoutEffect } from 'react'
 import type { Dashboard } from '../hooks/useDashboard'
 import { drawBase, drawLayer, viewport, type Hit } from '../lib/map'
 import type { Coord } from '../lib/types'
-import { manifest } from '../lib/release'
+import { Plus, Minus, Scan } from 'lucide-react'
+import { Button } from '../components/ui/button'
+import { initial } from '../lib/map'
+import { manifest, categories, period, workspace } from '../lib/release'
 
 export function MapView({ d }: { d: Dashboard }) {
   const base = useRef<HTMLCanvasElement>(null)
@@ -10,7 +13,7 @@ export function MapView({ d }: { d: Dashboard }) {
   const hits = useRef<Hit[]>([])
   const drag = useRef<{ x: number; y: number; cx: number; cy: number; moved: boolean } | null>(null)
   const [tip, setTip] = useState<Hit | null>(null)
-  useLayoutEffect(() => setTip(null), [d.now, d.mode])
+  useLayoutEffect(() => setTip(null), [d.now, d.filter, d.data])
   const [[w, h], size] = useState<Coord>([1, 1])
   const { camera, setCamera, dark } = d
   const frame = useMemo(() => viewport(camera, w, h, dark), [camera, w, h, dark])
@@ -38,7 +41,7 @@ export function MapView({ d }: { d: Dashboard }) {
   useLayoutEffect(() => {
     if (!matchMedia('(prefers-reduced-motion: reduce)').matches)
       layer.current!.animate([{ opacity: 0.2 }, { opacity: 1 }], { duration: 220, easing: 'ease-out' })
-  }, [d.mode, d.phone, d.cell, !!d.review, d.dark])
+  }, [d.filter, d.phone, !!d.review, d.dark])
   function hit(x: number, y: number) {
     return hits.current
       .filter((h) => Math.max(Math.abs(h.x - x), Math.abs(h.y - y)) <= h.r)
@@ -83,13 +86,10 @@ export function MapView({ d }: { d: Dashboard }) {
           if (target) d.pick(target)
         }}
         onWheel={(e) => {
-          const z = Math.max(0.82, Math.min(110, camera.z * (e.deltaY < 0 ? 1.28 : 1 / 1.28)))
-          const delta = (1 - camera.z / z) / s
-          setCamera({
-            cx: camera.cx + (e.nativeEvent.offsetX - frame.midX) * delta,
-            cy: camera.cy + (e.nativeEvent.offsetY - h / 2) * delta,
-            z,
-          })
+          if (drag.current || !s) return
+          const { deltaMode, deltaY, offsetX, offsetY } = e.nativeEvent
+          const units = camera.z / s
+          d.scrollZoom(deltaMode, deltaY, (offsetX - frame.midX) * units, (offsetY - h / 2) * units)
         }}
         onKeyDown={(e) => {
           const keys: Record<string, Coord> = {
@@ -105,6 +105,53 @@ export function MapView({ d }: { d: Dashboard }) {
           } else if (['+', '=', '-'].includes(e.key)) d.zoom(e.key === '-' ? 1 / 1.5 : 1.5)
         }}
       />
+      <div className="panel absolute left-3 top-3 flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-[11px] max-w-[80%]">
+        {d.restricted ? (
+          <span className="inline-flex items-center gap-2">
+            <i className="rounded-full bg-primary" />
+            Osoby w rejonie · wybrany okres · ≥ {workspace.minimum}
+          </span>
+        ) : (
+          <b>{period(d.slot)}</b>
+        )}
+        {d.restricted ? null : d.phone ? (
+          <span>{d.phone.id} · GPS</span>
+        ) : (
+          <>
+            <span>{manifest ? '● GPS · ◉ szacowana pozycja' : 'Gęstość'}</span>
+            {Object.entries(categories).map(([k, item]) => (
+              <button
+                key={k}
+                className="inline-flex items-center gap-1"
+                onClick={() => d.focus({ ...d.filter, movement: k })}
+              >
+                <i style={{ background: item.color }} />
+                {item.label}
+              </button>
+            ))}
+          </>
+        )}
+      </div>
+      <div className="panel absolute right-3 top-3 flex flex-col divide-y">
+        {(
+          [
+            ['Powiększ', Plus, () => d.zoom(1.5)],
+            ['Pomniejsz', Minus, () => d.zoom(1 / 1.5)],
+            ['Wyśrodkuj', Scan, () => d.moveTo(initial)],
+          ] as const
+        ).map(([name, Icon, action]) => (
+          <Button key={name} title={name} aria-label={name} variant="ghost" size="icon-sm" onClick={action}>
+            <Icon />
+          </Button>
+        ))}
+      </div>
+      {d.restricted && (
+        <div className="panel absolute left-3 bottom-8 p-3">
+          {Object.keys(d.data.Regions).length
+            ? 'Wielkość punktu oznacza liczbę osób w rejonie'
+            : `Brak rejonów z co najmniej ${workspace.minimum} osobami. Poszerz okres lub usuń filtr.`}
+        </div>
+      )}
       {tip && !d.playing && (
         <span
           className="panel pointer-events-none absolute max-w-[95%] whitespace-pre-wrap p-2"
@@ -126,7 +173,7 @@ export function MapView({ d }: { d: Dashboard }) {
           target="_blank"
           rel="noopener"
         >
-          {manifest.attribution}
+          {manifest?.attribution ?? '© OpenStreetMap contributors'}
         </a>
       </div>
     </div>

@@ -33,17 +33,22 @@ func (t *track) assign(v v1.Visit, limit float64, loc *time.Location) string {
 	best.centers = append(best.centers, point{x: v.XM, y: v.YM})
 	p.XM, p.YM, p.RadiusP90M = center(best.centers)
 	p.LastSeenMS = *v.EndMS
-	p.DwellS += float64(*v.EndMS-v.StartMS) / 1000
+	best.lastDate = AccumulateVisit(p, v.StartMS, *v.EndMS, best.lastDate, loc)
+	return p.PlaceID
+}
+
+// AccumulateVisit counts time and distinct local days for ordered, closed visits.
+func AccumulateVisit(p *v1.Place, start, end int64, lastDate int32, loc *time.Location) int32 {
+	p.DwellS += float64(end-start) / 1000
 
 	// Visits never overlap, so only the last calendar day can have been counted before.
-	first := calendarDate(time.UnixMilli(v.StartMS).In(loc))
-	last := calendarDate(time.UnixMilli(*v.EndMS - 1).In(loc))
-	if first == best.lastDate {
+	first := calendarDate(time.UnixMilli(start).In(loc))
+	last := calendarDate(time.UnixMilli(end - 1).In(loc))
+	if p.VisitDays > 0 && first == lastDate {
 		first++
 	}
 	p.VisitDays += int64(last - first + 1)
-	best.lastDate = last
-	return p.PlaceID
+	return last
 }
 
 // IsRecurring is derived from the snapshot without changing a temporary place ID.

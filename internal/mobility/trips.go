@@ -100,6 +100,10 @@ func Trips(s Snapshot, tracks Traces, day Day, r configs.MobilityRules) ([]v1.Tr
 		}
 		t := v1.Trip{TripID: "T" + a.VisitID, PhoneID: a.PhoneID, FromVisitID: a.VisitID, ToVisitID: b.VisitID, StartMS: *a.EndMS, EndMS: b.StartMS}
 		line, d, c, broken := segment(tracks[a.PhoneID], t.StartMS, t.EndMS, r.MaxGapMS)
+		// A reporting gap alone is no evidence of a round trip.
+		if broken && math.Hypot(a.XM-b.XM, a.YM-b.YM) <= r.PlaceRadiusM && !slices.ContainsFunc(line, func(p point) bool { return math.Hypot(p.x-a.XM, p.y-a.YM) > r.PlaceRadiusM }) {
+			continue
+		}
 		t.DistanceM, t.Coverage = d, c
 		if !broken && c >= r.MinTripCoverage && a.PlaceID != nil && b.PlaceID != nil {
 			path := resample(line, r.RouteStepM)

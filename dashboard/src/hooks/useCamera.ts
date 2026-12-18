@@ -1,16 +1,22 @@
 import { useEffect, useRef, useState } from 'react'
 import { initial, type Camera } from '../lib/map'
+import { wheelZoom, zoomAt } from '../lib/zoom'
 
 export function useCamera() {
   const [camera, update] = useState(initial)
+  const wheel = useRef<{ z: number; x: number; y: number } | null>(null)
   const frame = useRef(0)
   useEffect(() => () => cancelAnimationFrame(frame.current), [])
-  function setCamera(next: Camera) {
+  function stop() {
     cancelAnimationFrame(frame.current)
+    wheel.current = null
+  }
+  function setCamera(next: Camera) {
+    stop()
     update(next)
   }
   function moveTo(target: Camera) {
-    cancelAnimationFrame(frame.current)
+    stop()
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return update(target)
     const start = performance.now()
     function step(now: number) {
@@ -26,5 +32,28 @@ export function useCamera() {
     }
     frame.current = requestAnimationFrame(step)
   }
-  return { camera, setCamera, moveTo }
+  function scrollZoom(mode: number, delta: number, x: number, y: number) {
+    if (!delta) return
+    const z = wheelZoom(wheel.current?.z ?? camera.z, mode, delta)
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches)
+      return setCamera(zoomAt(camera, z, x, y))
+    const running = wheel.current
+    wheel.current = { z, x, y }
+    if (running) return
+    cancelAnimationFrame(frame.current)
+    let current = camera
+    let last = performance.now()
+    function step(now: number) {
+      const target = wheel.current!
+      const remaining = Math.log(target.z / current.z) * Math.exp(-Math.max(0, now - last) / 75)
+      last = now
+      const done = Math.abs(remaining) < 0.0005
+      current = zoomAt(current, done ? target.z : target.z * Math.exp(-remaining), target.x, target.y)
+      update(current)
+      if (done) wheel.current = null
+      else frame.current = requestAnimationFrame(step)
+    }
+    frame.current = requestAnimationFrame(step)
+  }
+  return { camera, setCamera, moveTo, scrollZoom }
 }

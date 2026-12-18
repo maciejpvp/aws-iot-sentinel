@@ -1,18 +1,24 @@
 # aws-iot-sentinel · analiza mobilności na AWS
 
-**Phase 6 · lokalny dashboard 2D · integracja AWS czeka na wdrożenie**
+**Analiza populacji · lokalne wydanie NYC · odbiór AWS w toku**
 
 System przyjmuje pozycje GPS telefonów i rekonstruuje z historii w S3 ruch populacji, rutyny urządzeń i przewidywane kolejne miejsca. W demonstracji używamy syntetycznych telefonów i obserwacji w rzeczywistym układzie ulic OpenStreetMap. Przykładowy obszar to Nowy Jork. Dane OSM opisują geografię. Zachowania i relacje pochodzą z danych testowych.
 
 ![Dwie ścieżki wejścia do S3 i wspólna analiza](docs/flow.svg)
 
+## Historia populacji
+
+[Generator Raw i odtworzenie 90 dni](docs/population.md) obsługują fikcyjne osoby, wiele urządzeń, zmienną jakość GPS oraz presety od 100 do 100 000 osób. Dla lokalnej historii użyj `go run ./cmd/seed -days 90 -output out/lake` po utworzeniu `out/`, a następnie `bash tests/local/run.sh out/lake`. Do przeliczenia potrzebny jest Docker.
+
 ## Dashboard React i REST API
 
 Uruchom `make dashboard` i otwórz [http://127.0.0.1:5173](http://127.0.0.1:5173). Polecenie uruchamia serwer deweloperski Vite i lokalne API w Go na porcie 8080. Ctrl+C zatrzymuje oba procesy. Potrzebujesz Go z [go.mod](go.mod), GNU Make, Bash, curl, Node.js 22.13+ i npm. Pierwsza kompilacja pobiera zależności npm. Bez aktywnego wydania potrzebny jest też Docker z około 4 GiB pamięci na [lokalny przebieg Trino](docs/testing.md#zintegrowane-wydanie-lokalne). Nie potrzeba konta AWS.
 
-Skrót **⌘K** lub **Ctrl+K** otwiera wyszukiwanie telefonu i aktywnej strefy. Wybierz **Gęstość** i kliknij strefę, aby zobaczyć telefony w okolicy. W widoku **Urządzenia** wybierz `p017` i przejazd z przyciskiem **GPS**. Strzałki przełączają kolejne pomiary potwierdzające wyjście. W **Prognozach** porównasz przewidywaną aktywność z pomiarem w tych samych strefach. Panel po lewej przewija się niezależnie od mapy. Ikona słońca lub księżyca przełącza motyw.
+Dashboard otwiera przegląd ostatnich siedmiu dni w godzinie z największą liczbą telefonów w ruchu. Przy remisie wybiera ostatnią taką godzinę. Lewy panel zawiera widoki, filtry i porównania. Zapisany widok zachowuje filtry, zakres i rodzaj analizy w sesji karty przeglądarki. Użyj strzałki w nagłówku, żeby cofnąć wybór. **⌘K** lub **Ctrl+K** wyszukuje rejony, kategorie, miejsca i postacie z symulacji.
 
-Demo obejmuje 30 dni historii 26 syntetycznych telefonów. Oś czasu odtwarza 3 marca 2026 w Nowym Jorku. `make dashboard` ponownie wykorzystuje aktywne wydanie. Aby przeliczyć historię po zmianie reguł lub SQL, wykonaj `make test-local` i odśwież stronę.
+Wybierz rejon lub powtarzalny przepływ, następnie grupę i miejsce. Lista osób w pobliżu obejmuje cały wybrany okres, z możliwością zawężenia do godziny. Wybór osoby otwiera profil na środku ekranu. Po prawej znajdziesz szczegóły urządzenia i dowody. Zgodność rytmu ruchu oznacza liczbę godzin z taką samą klasą przemieszczenia, w tym postojem. Sama zgodność ani współobecność nie potwierdza znajomości.
+
+Przykład regresyjny z `make test-local` obejmuje 30 dni historii 100 telefonów fikcyjnych osób w wieku 18–87 lat z 29 narodowościami. Oś odtwarza okres od 2 lutego do 3 marca 2026 w Nowym Jorku. W kalendarzu wybierz daty i godziny, a następnie **Zastosuj**. Skróty dolnego panelu obejmują 1, 7 lub 30 lokalnych dni. Panel przełącza się między trendem, rytmem aktywności i strukturą ruchu. Przypnij grupę, żeby porównać udział telefonów w ruchu z kolejnym wyborem. Widok **Prognozy** pokazuje liczby telefonów, poprzednią dobę oraz przedział P10–P90. Puste punkty oznaczają interpolację, pełne oznaczają odczyty GPS. `make dashboard` ponownie wykorzystuje aktywne wydanie. Profile osoby i telefonu pobierają szczegóły dla wybranego okresu. **Trasa** otwiera próbki przejazdu, **GPS** pokazuje dowody wyjścia. Dla starszych wydań symulacji sprzed v3 oraz po zmianach reguł lub SQL wykonaj `make test-local` i ponownie uruchom dashboard. [Zasady agregacji i izolacji symulacji](docs/publication.md#dashboard-i-rest-api).
 
 ## Start lokalny
 

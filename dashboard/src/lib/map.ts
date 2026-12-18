@@ -1,35 +1,47 @@
 import {
   geography,
-  city,
   meters,
   landmarks,
   coords,
-  district,
-  activity,
-  projections,
-  number,
   time,
-  lastPoint,
-  hour,
   placeLabel,
-  phones,
+  categories,
+  manifest,
+  places,
+  type Filter,
+  type Analysis,
+  type Cluster,
 } from './release'
-import type { Coord, Mode, Point, Review, Phone, Truth } from './types'
+import { position, type Tracks } from './playback'
+import type { Coord, Point, Review, Phone, Truth } from './types'
 export type Camera = { cx: number; cy: number; z: number }
 export const initial: Camera = { cx: 390, cy: 210, z: 1 }
 export function center(ll: Coord, z: number): Camera {
   const [cx, cy] = meters(ll)
   return { cx, cy, z }
 }
-export type Hit = { x: number; y: number; id: string; r: number; point?: Point; label: string }
+export type Hit = {
+  x: number
+  y: number
+  id: string
+  region?: string
+  place?: string
+  cluster?: Cluster
+  r: number
+  point?: Point
+  label: string
+}
 export type Scene = {
-  mode: Mode
+  restricted: boolean
+  dist: Analysis['Distribution'][number]
+  tracks: Tracks
+  filter: Filter
+  data: Analysis
   now: number
   slot: number
-  phone: Phone
+  phone: Phone | null
   review: Review | null
   truth: Truth
-  cell: string | null
 }
 
 export function viewport(camera: Camera, W: number, H: number, dark: boolean) {
@@ -60,7 +72,7 @@ export function drawBase(
   base: CanvasRenderingContext2D,
   { W, H, z, screen, project, scale: s, dark, panX, panY }: Frame,
 ) {
-  base.fillStyle = dark ? '#141c26' : '#e9eef4'
+  base.fillStyle = dark ? '#161c22' : '#e9eef4'
   base.fillRect(0, 0, W, H)
   base.save()
   base.translate(panX, panY)
@@ -68,18 +80,18 @@ export function drawBase(
   for (const [kind, color] of [
     ['water', dark ? '#0d1117' : '#c1dae9'],
     ['park', dark ? '#18322e' : '#c6e5d7'],
-    ['block', dark ? '#1c2633' : '#f9fbfd'],
+    ['block', dark ? '#1c2329' : '#f9fbfd'],
   ]) {
     base.fillStyle = color
-    base.fill(geo[kind])
+    if (geo[kind]) base.fill(geo[kind])
   }
   for (const [kind, color, width] of [
-    ['street', dark ? '#293745' : '#ccd6df', 0.85],
-    ['main', dark ? '#405065' : '#b2becd', 1.2],
+    ['street', dark ? '#303840' : '#ccd6df', 0.85],
+    ['main', dark ? '#444e57' : '#b2becd', 1.2],
   ] as const) {
     base.strokeStyle = color
     base.lineWidth = (width / s) * Math.min(3, Math.max(1, z ** 0.47))
-    base.stroke(geo[kind])
+    if (geo[kind]) base.stroke(geo[kind])
   }
   base.restore()
   const used: Coord[] = []
@@ -109,7 +121,7 @@ export function drawBase(
     base.textAlign = 'center'
     base.letterSpacing = spacing + 'px'
     base.lineWidth = 3
-    base.strokeStyle = dark ? '#141c26cc' : '#e9eef4dd'
+    base.strokeStyle = dark ? '#161c22cc' : '#e9eef4dd'
     base.strokeText(text, 0, 0)
     base.fillStyle = color
     base.fillText(text, 0, 0)
@@ -146,14 +158,14 @@ export function drawBase(
     }
   }
 }
+const trajectories = new WeakMap<Point[], Path2D>()
 export function drawLayer(
   ctx: CanvasRenderingContext2D,
-  { W, H, z, scale, project, dark }: Frame,
-  { mode, slot, phone, review, truth, now, cell }: Scene,
+  { W, H, z, scale, project, screen, dark, panX, panY }: Frame,
+  { dist, phone, review, truth, now, tracks, filter, data, restricted }: Scene,
 ) {
   const mint = dark ? '#52cbb5' : '#087f72',
     gold = dark ? '#eab85b' : '#986000',
-    violet = dark ? '#b69bea' : '#7356b8',
     blue = dark ? '#74baff' : '#245fc1'
   const hits: Hit[] = []
   function circle(x: number, y: number, r: number, fill: string | null, edge: string, width = 1) {
@@ -184,107 +196,122 @@ export function drawLayer(
     ctx.fillStyle = color
     ctx.fillText(text, x, y + 0.5)
   }
-  function marker(p: Phone, selected: boolean) {
-    const current = lastPoint(p, now)
-    if (!current || now - current.measured_ms > 45000) return
-    const [x, y] = project(coords(current)),
-      color = selected ? gold : mint
-    const recent = p.points.filter(
-      (q) => q.measured_ms <= now && q.measured_ms >= now - (selected ? hour : 20 * 60000),
-    )
-    ctx.beginPath()
-    recent.forEach((q, i) => {
-      const loc = project(coords(q))
-      if (!i || q.measured_ms - recent[i - 1].measured_ms > 45000) ctx.moveTo(...loc)
-      else ctx.lineTo(...loc)
-    })
-    ctx.lineJoin = 'round'
-    ctx.lineCap = 'round'
-    if (!selected) {
-      ctx.strokeStyle = mint + '53'
-      ctx.lineWidth = 4
+  ctx.clearRect(0, 0, W, H)
+  if (!phone) {
+    const anchor = (name: string) => {
+      const [, lon, lat] = landmarks.find((r) => r[0] === name)!
+      return project([lon, lat])
+    }
+    function dot(x: number, y: number, n: number, color: string, actual: boolean) {
+      const r = Math.min(20, 3.2 * Math.sqrt(n)),
+        radius = r * 3.5
+      const haze = ctx.createRadialGradient(x, y, 0, x, y, radius)
+      haze.addColorStop(0, color + '77')
+      haze.addColorStop(1, color + '00')
+      ctx.fillStyle = haze
+      ctx.fillRect(x - radius, y - radius, 2 * radius, 2 * radius)
+      circle(x, y, r, color, actual ? color : dark ? '#dce4ef' : '#394459', 1.3)
+      return r
+    }
+    if (restricted) {
+      for (const [region, count] of Object.entries(data.Regions)) {
+        const [x, y] = anchor(region)
+        const r = dot(x, y, count, mint, true)
+        hits.push({ x, y, r, id: region, region, label: region + ' · ' + count + ' osób w wybranym okresie' })
+      }
+      return hits
+    }
+    for (const f of dist.Flows.slice(0, 4)) {
+      const [x, y] = anchor(f.From),
+        [u, v] = anchor(f.To)
+      const color = categories[f.Movement].color
+      const gradient = ctx.createLinearGradient(x, y, u, v)
+      gradient.addColorStop(0, color + '13')
+      gradient.addColorStop(1, color + '99')
+      ctx.beginPath()
+      ctx.moveTo(x, y)
+      ctx.quadraticCurveTo((x + u) / 2 + (y - v) * 0.18, (y + v) / 2 + (u - x) * 0.18, u, v)
+      ctx.lineWidth = Math.min(7, f.Count * 0.85)
+      ctx.strokeStyle = gradient
       ctx.stroke()
     }
-    ctx.setLineDash(selected ? [5, 4] : [4, 3])
-    ctx.lineWidth = selected ? 2.4 : 1.55
-    ctx.strokeStyle = selected ? gold : mint
-    ctx.stroke()
-    ctx.setLineDash([])
-    circle(x, y, selected ? 17 : scale < 0.06 ? 7 : 12, color + '20', color + '55')
-    ctx.shadowColor = color
-    ctx.shadowBlur = 10
-    circle(x, y, selected ? 6.5 : scale < 0.06 ? 3 : 4.7, color, '#ecfff7', 1.25)
-    ctx.shadowBlur = 0
-    if (selected) badge(p.id, x, y - 29, gold)
-    hits.push({
-      x,
-      y,
-      id: p.id,
-      r: 15,
-      label: p.id + '  ·  ' + time(current.measured_ms, true) + '\nGPS ±' + current.accuracy_m + ' m',
-    })
-  }
-
-  ctx.clearRect(0, 0, W, H)
-  if (mode === 'density' || mode === 'forecast') {
-    const observed = mode === 'density'
-    const color = observed ? mint : violet
-    const rows = observed ? activity[slot] : projections[slot]
-    const width = city.cell_size_m * scale
-
-    for (const row of rows) {
-      const value = 'device_minutes' in row ? row.device_minutes : row.predicted_device_minutes,
-        id = row.cell_id
-      if (value === 0 && cell !== id) continue
-      const [x, y] = project(city.cells[id])
-      const missing = value == null
-      ctx.fillStyle = missing ? '#9ea9b42b' : color
-      ctx.globalAlpha = missing ? 1 : Math.min(0.94, 0.15 + 0.77 * Math.sqrt(value / 125))
-      ctx.fillRect(x - width / 2, y - width / 2, width - 1, width - 1)
-      ctx.globalAlpha = 1
-      ctx.strokeStyle = cell === id ? (dark ? '#fff' : '#18212e') : missing ? '#58667088' : color + '77'
-      ctx.lineWidth = cell === id ? 2 : 0.7
-      ctx.strokeRect(x - width / 2, y - width / 2, width - 1, width - 1)
-      if (width > 42 || cell === id) {
-        ctx.font = 'bold 11px system-ui'
-        ctx.textAlign = 'center'
-        ctx.fillStyle = dark && value != null && value > 60 ? '#0c1920' : dark ? 'white' : '#18212e'
-        ctx.fillText(number(value, 1), x, y + 3)
+    const dots: {
+      x: number
+      y: number
+      n: number
+      color: string
+      actual: boolean
+      lastKnown?: boolean
+      c: Cluster
+    }[] = []
+    for (const c of dist.Cells) {
+      if (!manifest) {
+        const kind = Object.keys(c.Counts).sort((a, b) => c.Counts[b] - c.Counts[a])[0]
+        const [x, y] = screen([c.X, -c.Y])
+        dots.push({ x, y, n: c.Total, color: categories[kind].color, actual: true, c })
       }
+      for (const id of c.Members ?? []) {
+        const q = position(tracks[id] ?? [], now)
+        if (!q) continue
+        const [x, y] = screen([q.x, -q.y])
+        const color = categories[dist.Movement[id]].color
+        dots.push({ x, y, n: 1, color, actual: q.actual, lastKnown: q.lastKnown, c })
+      }
+    }
+    for (const { x, y, n, color, actual, lastKnown, c } of dots) {
+      const r = dot(x, y, n, color, actual)
       hits.push({
         x,
         y,
-        id,
-        r: width / 2,
+        r: Math.max(9, r),
+        id: c.Cells.join(),
+        cluster: c,
         label:
-          district(id) +
-          ' · ' +
-          id +
-          '\n' +
-          (missing ? 'Brak prognozy' : number(value, 1) + ' urządzeniominut'),
+          n +
+          ' tel. · ' +
+          (!manifest ? 'agregat' : actual ? 'GPS' : lastKnown ? 'ostatni GPS' : 'interpolacja') +
+          ' · wybierz pola końca godziny',
       })
     }
-    return hits
-  }
-  if (mode !== 'device') {
-    for (const p of phones) marker(p, false)
+    const ids = filter.place
+      ? [filter.place]
+      : z > 2
+        ? Object.keys(data.Visits)
+            .sort((a, b) => data.Visits[b] - data.Visits[a])
+            .slice(0, 8)
+        : []
+    for (const id of ids) {
+      const p = places[id]
+      if (!p) continue
+      const [x, y] = project([p.Lon, p.Lat])
+      ctx.strokeStyle = dark ? '#dce4ef' : '#394459'
+      ctx.strokeRect(x - 4, y - 4, 8, 8)
+      if (filter.place) badge(p.Name, x, y - 22, dark ? '#e4edf7' : '#283646')
+      hits.push({ x, y, r: 9, id, place: id, label: p.Name + ' · ' + p.Kind })
+    }
     return hits
   }
   const p = phone
   const trace = review ? review.points : p.points
-  let prev
-  ctx.strokeStyle = gold + 'bb'
-  ctx.lineWidth = 2
-  ctx.setLineDash([4, 5])
-  ctx.beginPath()
-  for (const q of trace) {
-    const [x, y] = project(coords(q))
-    if (!prev || q.measured_ms - prev > 45000) ctx.moveTo(x, y)
-    else ctx.lineTo(x, y)
-    prev = q.measured_ms
+  let path = trajectories.get(trace)
+  if (!path) {
+    path = new Path2D()
+    let prev = 0
+    for (const q of trace) {
+      const loc = meters(coords(q))
+      if (!prev || q.measured_ms - prev > 45000) path.moveTo(...loc)
+      else path.lineTo(...loc)
+      prev = q.measured_ms
+    }
+    trajectories.set(trace, path)
   }
-  ctx.stroke()
-  ctx.setLineDash([])
+  ctx.save()
+  ctx.translate(panX, panY)
+  ctx.scale(scale, scale)
+  ctx.strokeStyle = gold + 'bb'
+  ctx.lineWidth = 2 / scale
+  ctx.stroke(path)
+  ctx.restore()
   if (truth.length) {
     for (const place of truth.filter((q) => q.phone_id === p.id)) {
       const [x, y] = project(coords(place))
@@ -315,6 +342,11 @@ export function drawLayer(
       })
     }
   }
-  if (!review) marker(p, true)
+  const current = position(tracks[p.id] ?? [], now)
+  if (!review && current) {
+    const [x, y] = screen([current.x, -current.y])
+    circle(x, y, 5, current.actual ? gold : null, gold, 2)
+    badge(p.id + ' · ' + (current.actual ? 'GPS' : current.lastKnown ? 'ostatni GPS' : '≈'), x, y - 24, gold)
+  }
   return hits
 }

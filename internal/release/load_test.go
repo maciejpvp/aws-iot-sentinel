@@ -68,3 +68,38 @@ func TestLoad(t *testing.T) {
 		t.Fatal("accepted foreign release")
 	}
 }
+
+func TestGPSRange(t *testing.T) {
+	root, err := os.OpenRoot(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	if err = root.MkdirAll("gps/p", 0700); err != nil {
+		t.Fatal(err)
+	}
+	store := adapters.Files{Root: root}
+	days := []GPSDay{{DayMS, "gps/p/first"}, {2 * DayMS, "gps/p/second"}, {3 * DayMS, "gps/p/missing"}}
+	hashes := map[string]string{}
+	for _, d := range days[:2] {
+		b, err := json.Marshal(record{"phone_id": "p", "start_ms": d.Start, "points": []GPSPoint{{MeasuredMS: d.Start}, {MeasuredMS: d.Start + DayMS - 1}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = root.WriteFile(d.Path, b, 0600); err != nil {
+			t.Fatal(err)
+		}
+		hashes[d.Path] = digest(b)
+	}
+	readRange := func() ([]GPSPoint, error) {
+		return GPSRange(t.Context(), store, days, hashes, "p", 2*DayMS-1, 3*DayMS-1)
+	}
+	ps, err := readRange()
+	if err != nil || len(ps) != 2 || ps[0].MeasuredMS != 2*DayMS-1 || ps[1].MeasuredMS != 2*DayMS {
+		t.Fatalf("midnight range: %v, %d points", err, len(ps))
+	}
+	hashes[days[0].Path] = "invalid"
+	if _, err = readRange(); err == nil {
+		t.Fatal("accepted altered partition")
+	}
+}

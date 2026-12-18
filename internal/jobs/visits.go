@@ -60,7 +60,15 @@ func (j VisitJob) Run(ctx context.Context, key, date string) (mobility.Snapshot,
 		if p.EventDate > lastDate {
 			break
 		}
-		if err := j.scan(ctx, p, history); err != nil {
+		if err := ScanClean(ctx, j.Input, p, func(row v1.CleanPosition) error {
+			if err := history.Observe(row); err != nil {
+				return err
+			}
+			if j.Observe != nil && history.Visible(row) {
+				return j.Observe(row)
+			}
+			return nil
+		}); err != nil {
 			return empty, fmt.Errorf("read Clean partition %s: %w", p.EventDate, err)
 		}
 	}
@@ -70,10 +78,10 @@ func (j VisitJob) Run(ctx context.Context, key, date string) (mobility.Snapshot,
 	return history.Snapshot(), nil
 }
 
-// Parquet needs random access. Stage and verify one UTC partition at a time
+// ScanClean streams one verified partition. Parquet needs random access. Stage and verify one UTC partition at a time
 // for both streaming S3 bodies and local inputs.
-func (j VisitJob) scan(ctx context.Context, p v1.CleanPartition, h *mobility.History) error {
-	body, err := j.Input.Open(ctx, p.Key)
+func ScanClean(ctx context.Context, input Source, p v1.CleanPartition, observe func(v1.CleanPosition) error) error {
+	body, err := input.Open(ctx, p.Key)
 	if err != nil {
 		return err
 	}
@@ -111,13 +119,8 @@ func (j VisitJob) scan(ctx context.Context, p v1.CleanPartition, h *mobility.His
 			if row.MeasuredMS < from || row.MeasuredMS >= until {
 				return ErrInvalid
 			}
-			if err := h.Observe(row); err != nil {
+			if err := observe(row); err != nil {
 				return err
-			}
-			if j.Observe != nil && h.Visible(row) {
-				if err := j.Observe(row); err != nil {
-					return err
-				}
 			}
 		}
 		count += int64(n)

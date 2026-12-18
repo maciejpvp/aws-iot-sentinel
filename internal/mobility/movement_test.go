@@ -80,3 +80,16 @@ func TestInterpolation(t *testing.T) {
 		}
 	}
 }
+
+func TestStationaryGapIsNotTravel(t *testing.T) {
+	day := history(t, "2026-03-02").day
+	s := Snapshot{Visits: []v1.Visit{{PhoneID: "a", EndMS: new(int64(1000))}, {PhoneID: "a", StartMS: 400000}}}
+	tracks := Traces{"a": {{MeasuredMS: 1000}}}
+	if trips, _ := Trips(s, tracks, day, configs.BaselineMobility()); len(trips) != 0 {
+		t.Fatal("gap at same place became a trip")
+	}
+	s.Visits[1].XM = 200
+	if trips, _ := Trips(s, tracks, day, configs.BaselineMobility()); len(trips) != 1 {
+		t.Fatal("lost incomplete trip to another place")
+	}
+}

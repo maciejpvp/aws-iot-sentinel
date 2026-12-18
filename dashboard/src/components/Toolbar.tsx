@@ -1,17 +1,33 @@
 import notice from '../LICENSE-Laytrace?raw'
-import { useEffect, useState } from 'react'
-import { ChartNoAxesCombined, Grid2x2, Info, Moon, Radar, Route, Search, Smartphone, Sun } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { PanelRight, Settings2, Moon, Radar, PanelLeft, ChevronRight, Search, Sun } from 'lucide-react'
 import { Dialog, DialogTrigger, DialogContent } from './ui/dialog'
 import { Button } from './ui/button'
 import { Input } from './ui/input'
+import { views } from './Context'
+import { label } from './Relations'
 import { Row, Stat } from './Details'
-import { manifest, day, number, time, date, phones, activity, district } from '../lib/release'
+import {
+  hours,
+  places,
+  cohorts,
+  manifest,
+  day,
+  number,
+  time,
+  date,
+  phones,
+  categories,
+  overview,
+  workspace,
+} from '../lib/release'
 import { parseTruth } from '../lib/selection'
 import type { Dashboard } from '../hooks/useDashboard'
 
 function ReleaseDialog({ d }: { d: Dashboard }) {
   const [open, setOpen] = useState(false)
   const [error, setError] = useState(false)
+  if (!manifest || !day) return <span>Agregaty ≥ {workspace.minimum}</span>
   return (
     <Dialog
       open={open}
@@ -22,7 +38,7 @@ function ReleaseDialog({ d }: { d: Dashboard }) {
     >
       <DialogTrigger asChild>
         <Button size="icon-sm" variant="ghost" title="Informacje o wydaniu" aria-label="Informacje o wydaniu">
-          <Info />
+          <Settings2 />
         </Button>
       </DialogTrigger>
       <DialogContent title="O wydaniu">
@@ -38,12 +54,19 @@ function ReleaseDialog({ d }: { d: Dashboard }) {
           {date(day.as_of_ms)} · {time(day.as_of_ms)}
         </Stat>
         <p className="subtle">
-          Dane syntetyczne. Oś czasu odtwarza ostatni dzień w czasie Nowego Jorku. Profile i pełne trasy
-          obejmują historię do zamknięcia dnia. Prognozy korzystają z danych dostępnych w momencie decyzji.
+          Symulacja · jeden telefon na postać. Pole 250 × 250 m według ostatniego poprawnego pomiaru godziny.
+          Nazwy wskazują najbliższy punkt orientacyjny. Sąsiednie pola tworzą skupisko. Gęstość dotyczy
+          zajętych pól.
         </p>
         <p className="subtle">
-          Urządzeniominuta oznacza telefon z wiarygodnym pomiarem w danej minucie. Strefa to komórka 250 × 250
-          m. Nazwy wskazują orientacyjne położenie. Ślady łączą próbki oddalone o maksymalnie 45 sekund.
+          Krzywe łączą rejony od początku do końca godziny. Jaśniejszy koniec wskazuje cel. Punkty puste
+          oznaczają interpolację do 45 s. Ruch od 100 m. Poniżej 30 min między skrajnymi próbkami klasyfikacja
+          jest niepełna.
+        </p>
+        <p className="subtle">
+          Prognoza ruchu to średnia dla tej godziny z poprzednich 28 dni (minimum 7). P10–P90 opisuje rozrzut
+          historii. MAE i korelacja Pearsona z poprzednią dobą obejmują wybrany przedział. Sygnał wzrostu przy
+          empirycznym p ≤ 0,05, bez korekty wielokrotnych porównań.
         </p>
         <label htmlFor="truth" className="block border-t pt-3">
           Opcjonalne porównanie z truth
@@ -58,7 +81,7 @@ function ReleaseDialog({ d }: { d: Dashboard }) {
             e.target.value = ''
             try {
               if (file.size > 1000000) throw Error()
-              d.loadTruth(parseTruth(await file.text(), manifest))
+              d.loadTruth(parseTruth(await file.text(), manifest!))
               setOpen(false)
             } catch {
               setError(true)
@@ -107,11 +130,30 @@ function SearchDialog({ d }: { d: Dashboard }) {
   const q = query.trim().toLowerCase()
   const results = open
     ? [
-        ...phones.map((p) => ({ name: p.id, detail: 'Urządzenie', select: () => d.selectPhone(p) })),
-        ...activity[d.slot].map((r) => ({
-          name: district(r.cell_id),
-          detail: r.cell_id,
-          select: () => d.selectCell(r.cell_id),
+        ...Object.entries(categories).map(([k, item]) => ({
+          name: item.label,
+          detail: 'Przemieszczenie',
+          select: () => d.focus({ movement: k }, undefined, undefined, 'overview'),
+        })),
+        ...Array.from(new Set(overview.Distribution.flatMap((a) => Object.keys(a.Areas)))).map((region) => ({
+          name: region,
+          detail: 'Rejon',
+          select: () => d.focus({ region }, undefined, undefined, 'overview'),
+        })),
+        ...Object.entries(cohorts).map(([id, c]) => ({
+          name: c.Name,
+          detail: 'Grupa',
+          select: () => d.focus({ cohort: id }, undefined, undefined, 'overview'),
+        })),
+        ...Object.values(places).map((p) => ({
+          name: p.Name,
+          detail: p.Kind + ' · ' + p.ID,
+          select: () => d.focus({ place: p.ID }, undefined, undefined, 'overview'),
+        })),
+        ...phones.map((p) => ({
+          name: p.id + ' · ' + p.owner.firstName + ' ' + p.owner.lastName,
+          detail: 'Osoba · telefon',
+          select: () => d.selectPhone(p, !/^p[0-9]/.test(q)),
         })),
       ]
         .filter((r) => (r.name + ' ' + r.detail).toLowerCase().includes(q))
@@ -132,15 +174,16 @@ function SearchDialog({ d }: { d: Dashboard }) {
       <DialogTrigger asChild>
         <Button
           variant="outline"
-          aria-label="Szukaj telefonu lub strefy"
+          aria-label="Szukaj w danych"
           size="sm"
-          className="size-8 border-transparent bg-transparent text-muted-foreground max-lg:px-0 lg:w-[clamp(170px,19vw,284px)] lg:justify-start lg:border-control-border lg:pl-2 dark:max-lg:border-transparent dark:max-lg:bg-transparent dark:lg:border-control-border"
+          className="size-8 border-transparent bg-transparent text-muted-foreground max-lg:px-0 lg:w-[clamp(240px,27vw,460px)] lg:justify-start lg:border-border lg:pl-2 dark:max-lg:border-transparent dark:max-lg:bg-transparent dark:lg:border-border"
         >
           <Search />
-          <span className="hidden lg:inline">Szukaj telefonu lub strefy…</span>
+          <span className="hidden lg:inline">Szukaj w danych…</span>
+          <kbd className="ml-auto hidden lg:block rounded border px-1 text-[10px]">⌘ K</kbd>
         </Button>
       </DialogTrigger>
-      <DialogContent title="Szukaj telefonu lub aktywnej strefy">
+      <DialogContent title="Szukaj rejonu, grupy lub postaci">
         <Input
           value={query}
           aria-label="Wyszukaj"
@@ -154,56 +197,93 @@ function SearchDialog({ d }: { d: Dashboard }) {
           {results.map((r) => (
             <Row key={r.name + r.detail} title={r.name} value={r.detail} onClick={() => choose(r)} />
           ))}
-          {!results.length && <p className="subtle">Brak wyników w tej godzinie.</p>}
+          {!results.length && <p className="subtle">Brak wyników.</p>}
         </div>
       </DialogContent>
     </Dialog>
   )
 }
 
-const modes = [
-  ['traces', 'Ślady', Route],
-  ['density', 'Gęstość', Grid2x2],
-  ['device', 'Urządzenia', Smartphone],
-  ['forecast', 'Prognozy', ChartNoAxesCombined],
-] as const
+function Breadcrumbs({ d }: { d: Dashboard }) {
+  const nav = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (nav.current) nav.current.scrollLeft = nav.current.scrollWidth
+  }, [d.history, !!d.review])
+
+  const steps = [...d.history, { view: d.view, filter: d.filter, range: [d.lo, d.hi] }]
+  return (
+    <nav
+      ref={nav}
+      aria-label="Ścieżka nawigacji"
+      className="min-w-0 flex-1 overflow-x-auto max-lg:order-last max-lg:basis-full lg:border-l"
+    >
+      <ol className="flex w-max items-center gap-1 px-2 py-1 text-xs">
+        {steps.map(({ view, filter, range }, index) => {
+          const context = label(filter)
+          const name = views[view][0] + (context === 'Manhattan' ? '' : ' · ' + context)
+          const current = index === d.history.length
+          return (
+            <li key={index} className="flex items-center gap-1">
+              {index > 0 && <ChevronRight size={13} aria-hidden="true" className="text-muted-foreground" />}
+              {current && !d.review ? (
+                <span aria-current="page" className="px-2 leading-6 font-medium">{name}</span>
+              ) : (
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  className="text-muted-foreground"
+                  title={date(hours[range[0]]) + ' – ' + date(hours[range[1]])}
+                  onClick={() => current ? d.seek(d.now) : d.restore(index)}
+                >
+                  {name}
+                </Button>
+              )}
+            </li>
+          )
+        })}
+        {d.review && (
+          <li className="flex items-center gap-3 pr-2 font-medium" aria-current="page">
+            <ChevronRight size={13} aria-hidden="true" className="text-muted-foreground" />
+            Dowód GPS
+          </li>
+        )}
+      </ol>
+    </nav>
+  )
+}
+
 export function Toolbar({ d }: { d: Dashboard }) {
   const theme = d.dark ? 'Jasny motyw' : 'Ciemny motyw'
   return (
-    <header className="grid shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-x-1 border-b bg-card px-3 max-[720px]:grid-cols-[1fr_auto]">
-      <div className="flex h-12 items-center gap-3 max-[720px]:h-10">
-        <div className="flex items-center gap-1 font-semibold tracking-tight">
-          <Radar size={19} />
-          sentinel
-        </div>
-        <span className="border-l pl-3 text-muted-foreground max-[430px]:hidden">Manhattan</span>
-        <span className="hidden items-center gap-1.5 text-muted-foreground min-[1150px]:flex">
-          <span className="size-1.5 rounded-full bg-primary" />
-          Dane syntetyczne
-        </span>
+    <header className="between border-b bg-card px-4 shrink-0 h-14 max-lg:h-auto max-lg:flex-wrap max-lg:gap-y-0">
+      <div className="flex h-12 items-center gap-2">
+        <button className="brand" onClick={() => d.focus({}, undefined, undefined, 'overview')}>
+          <Radar size={25} />
+          SENTINEL
+        </button>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Kontekst i filtry"
+          aria-expanded={d.left}
+          onClick={() => {
+            d.setLeft(!d.left)
+            if (innerWidth < 960) d.setPanel(false)
+          }}
+        >
+          <PanelLeft />
+        </Button>
       </div>
-      <nav
-        aria-label="Widok"
-        className="flex gap-0.5 max-[720px]:col-span-2 max-[720px]:row-start-2 max-[720px]:justify-evenly max-[720px]:pb-1.5"
-      >
-        {modes.map(([mode, label, Icon]) => (
-          <Button
-            key={mode}
-            size="sm"
-            variant="ghost"
-            aria-pressed={mode === d.mode}
-            onClick={() => d.changeMode(mode)}
-            className="h-7 rounded-sm text-xs aria-pressed:bg-secondary hover:aria-pressed:bg-secondary max-sm:px-1.5 dark:hover:aria-pressed:bg-secondary"
-          >
-            <Icon className="size-3.5 max-sm:hidden" />
-            {label}
-          </Button>
-        ))}
-      </nav>
-      <div className="flex items-center justify-end gap-1">
-        <SearchDialog d={d} />
+      <Breadcrumbs d={d} />
+      <SearchDialog d={d} />
+      <div className="flex items-center gap-1">
+        <span className="hidden md:flex items-center gap-2 mr-3 subtle">
+          <i className="rounded-full bg-emerald-400" />
+          {d.busy ? 'Ładowanie…' : manifest ? 'Symulacja' : 'Agregaty'}
+        </span>
         <ReleaseDialog d={d} />
         <Button
+          className="max-sm:hidden"
           size="icon-sm"
           variant="ghost"
           aria-label={theme}
@@ -211,6 +291,18 @@ export function Toolbar({ d }: { d: Dashboard }) {
           onClick={() => d.setDark(!d.dark)}
         >
           {d.dark ? <Sun /> : <Moon />}
+        </Button>
+        <Button
+          size="icon-sm"
+          variant="ghost"
+          aria-label="Inspektor"
+          aria-expanded={d.panel}
+          onClick={() => {
+            d.setPanel(!d.panel)
+            if (innerWidth < 960) d.setLeft(false)
+          }}
+        >
+          <PanelRight />
         </Button>
       </div>
     </header>

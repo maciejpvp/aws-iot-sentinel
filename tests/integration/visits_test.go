@@ -15,8 +15,10 @@ import (
 
 	"github.com/maciejpvp/aws-iot-sentinel/configs"
 	v1 "github.com/maciejpvp/aws-iot-sentinel/contracts/v1"
+	"github.com/maciejpvp/aws-iot-sentinel/internal/adapters"
 	"github.com/maciejpvp/aws-iot-sentinel/internal/jobs"
 	"github.com/maciejpvp/aws-iot-sentinel/internal/mobility"
+	"github.com/maciejpvp/aws-iot-sentinel/internal/release"
 )
 
 // V901 spans local midnight. A second phone crosses the UTC partition boundary.
@@ -79,6 +81,20 @@ func TestVisitReplay(t *testing.T) {
 		report, err := clean.Run(ctx, jobKey)
 		if err != nil || len(report.Partitions) != 2 {
 			t.Fatalf("expected two UTC partitions: %v", err)
+		}
+		pub := release.Publisher{Source: out, Store: out, Rules: rules}
+		key, err := pub.Run(ctx, report.ManifestKey(), "2026-03-02", []byte(`{"type":"FeatureCollection","features":[]}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		root, err := out.Root.OpenRoot("published/r01/visits")
+		if err != nil {
+			t.Fatal(err)
+		}
+		docs, err := release.Load(ctx, adapters.Files{Root: root})
+		root.Close()
+		if err != nil || len(docs) != 3 || key != "published/r01/visits/manifest.json" || len(docs["population/hourly.json"]) == 0 || bytes.Contains(docs["population/hourly.json"], []byte("p017")) {
+			t.Fatalf("aggregate publication: %v", err)
 		}
 		visits := jobs.VisitJob{Input: out, Rules: rules}
 		first, err := visits.Run(ctx, report.ManifestKey(), "2026-03-01")

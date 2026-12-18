@@ -1,8 +1,19 @@
 import type { Evidence, Manifest, Point, Review, Truth } from './types'
 
+export function lowerBound(samples: Point[], t: number) {
+  let lo = 0,
+    hi = samples.length
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1
+    if (samples[mid].measured_ms < t) lo = mid + 1
+    else hi = mid
+  }
+  return lo
+}
 export function reviewFor(evidence: Evidence, samples: Point[]): Review | null {
-  const points = samples.filter(
-    (p) => p.measured_ms >= evidence.review_start_ms && p.measured_ms < evidence.review_end_ms,
+  const points = samples.slice(
+    lowerBound(samples, evidence.review_start_ms),
+    lowerBound(samples, evidence.review_end_ms),
   )
   if (!points.length) return null
   return {

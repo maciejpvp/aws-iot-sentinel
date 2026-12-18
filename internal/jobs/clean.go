@@ -48,9 +48,12 @@ func readControl(ctx context.Context, in Source, key string) ([]byte, error) {
 		return nil, err
 	}
 	defer f.Close()
-	const limit = 16 << 20
+	limit := int64(16 << 20)
+	if key == v1.EntityKey {
+		limit = 256 << 20
+	}
 	data, err := io.ReadAll(io.LimitReader(f, limit+1))
-	if len(data) > limit {
+	if int64(len(data)) > limit {
 		return nil, ErrInvalid
 	}
 	return data, err
@@ -62,6 +65,21 @@ func createJSON(ctx context.Context, dst Destination, key string, result any) er
 		return err
 	}
 	return dst.Create(ctx, key, bytes.NewReader(data))
+}
+
+// Registry binds device assignments to the frozen telemetry input.
+func Registry(ctx context.Context, src Source, m v1.InputManifest) (map[string]v1.Device, error) {
+	if m.EntitiesSHA256 == "" {
+		return nil, nil
+	}
+	raw, err := readControl(ctx, src, v1.EntityKey)
+	if err != nil {
+		return nil, err
+	}
+	if fmt.Sprintf("%x", sha256.Sum256(raw)) != m.EntitiesSHA256 {
+		return nil, ErrInvalid
+	}
+	return v1.DecodeDevices(raw)
 }
 
 func (j CleanJob) prepare(ctx context.Context, jobKey string) (v1.CleanManifest, v1.InputManifest, error) {
@@ -114,6 +132,10 @@ func (j CleanJob) Run(ctx context.Context, jobKey string) (v1.CleanManifest, err
 	if err != nil {
 		return result, err
 	}
+	registry, err := Registry(ctx, j.Input, m)
+	if err != nil {
+		return result, err
+	}
 	req := result.CleanRequest
 	loc, err := time.LoadLocation(m.Timezone)
 	if err != nil {
@@ -155,6 +177,13 @@ func (j CleanJob) Run(ctx context.Context, jobKey string) (v1.CleanManifest, err
 		}
 		result.Partitions = append(result.Partitions, part)
 		ids = ids[n:]
+	}
+	if registry != nil {
+		for id := range state.counts {
+			if _, ok := registry[id]; !ok {
+				return result, ErrInvalid
+			}
+		}
 	}
 	for _, e := range m.Expected {
 		if state.counts[e.PhoneID] != e.UniquePositions {

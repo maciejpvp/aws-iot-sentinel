@@ -21,7 +21,7 @@ Wariant startowy przenosi również tworzenie Clean do Go. Dzięki temu nietypow
 
 [Frontend](../dashboard/src/) wykorzystuje React, TypeScript w trybie strict, Tailwind CSS i komponenty shadcn/ui z Radix UI. Adaptacja stylu, komponentów i motywów Laytrace jest lokalna. [Licencję](../dashboard/src/LICENSE-Laytrace) pokazujemy w informacjach o wydaniu. Budowa nie wymaga repozytorium InfraLens.
 
-- `pages` składa ekran roboczy. `views` zawiera mapę, aktywność i prognozy oraz profil telefonu z dowodami.
+- `pages` składa ekran roboczy. `views` zawiera przegląd populacji, analizę grup, przepływów, miejsc i powiązań, profile osób, prognozy, mapę oraz inspektor telefonu z dowodami.
 - `hooks` koordynuje zaznaczenie, kamerę i odtwarzanie. `components` obejmuje pasek narzędzi, oś czasu i wspólne kontrolki z `ui`.
 - `lib` opisuje typy publikacji, odczyt wycinków, wybór próbek i rysowanie mapy. Podkład OSM i warstwa danych mają osobne płótna. Zmiana czasu odświeża warstwę danych bez rysowania od nowa ulic.
 

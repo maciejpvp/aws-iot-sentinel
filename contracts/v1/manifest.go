@@ -12,12 +12,13 @@ import (
 )
 
 type InputManifest struct {
-	SchemaVersion int           `json:"schema_version"`
-	RunID         string        `json:"run_id"`
-	Source        string        `json:"source"`
-	Timezone      string        `json:"timezone"`
-	Objects       []RawObject   `json:"objects"`
-	Expected      []Expectation `json:"expected,omitempty"`
+	SchemaVersion  int           `json:"schema_version"`
+	RunID          string        `json:"run_id"`
+	Source         string        `json:"source"`
+	Timezone       string        `json:"timezone"`
+	Objects        []RawObject   `json:"objects"`
+	EntitiesSHA256 string        `json:"entities_sha256,omitempty"`
+	Expected       []Expectation `json:"expected,omitempty"`
 }
 
 type RawObject struct {
@@ -49,6 +50,9 @@ func DecodeManifest(data []byte) (InputManifest, error) {
 		return InputManifest{}, errors.New("empty object list")
 	}
 
+	if sum, err := hex.DecodeString(m.EntitiesSHA256); err != nil || m.EntitiesSHA256 != "" && len(sum) != sha256.Size {
+		return InputManifest{}, errors.New("invalid entities digest")
+	}
 	keys := make(map[string]bool, len(m.Objects))
 	for i, obj := range m.Objects {
 		sum, err := hex.DecodeString(obj.SHA256)

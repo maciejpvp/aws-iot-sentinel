@@ -27,17 +27,18 @@ Przypinamy toolchain Go, wersję CLI Terraform, zależności go.sum, wersje dost
 
 `make test-local` wymaga działającego Dockera z około 4 GiB pamięci na maszynę wirtualną i miejsca na obraz Trino oraz katalog roboczy. [Skrypt](../tests/local/run.sh) tworzy prywatny katalog próby, uruchamia kolejno generator próbek, Clean, features, Trino oraz eksport. Korzysta z obrazu Trino 477 przypiętego po digest, katalogu Hive na lokalnym systemie plików kontenera i losowego portu 127.0.0.1. Kopiuje pliki przez Docker CLI bez montowania katalogów użytkownika. Nie używa AWS ani emulatora.
 
-Zapytania z `analytics/sql` działają w jednej odizolowanej bazie testu. Na końcu test prognoz wykonuje ponownie ten sam SELECT bez ostatniego dnia i porównuje wcześniejsze wyniki w obie strony. Po zakończeniu kontener i katalog próby są usuwane. Zweryfikowane wycinki pozostają w `out/releases/`. Wskaźnik `out/active` zmienia się atomowo dopiero po weryfikacji. Nie usuwaj katalogu aktywnego wydania. Po wymuszonym przerwaniu procesu sprawdź, czy przebieg już nie działa, zanim usuniesz ewentualną pustą blokadę `out/.replay-lock`.
+Zapytania z `analytics/sql` działają w jednej odizolowanej bazie testu. Lokalny Trino liczy tabelę minut partiami po maksymalnie cztery partycje UTC, aby ograniczyć pamięć rankingu bez dzielenia minut. Na końcu test prognoz wykonuje ponownie ten sam SELECT bez ostatniego dnia i porównuje wcześniejsze wyniki w obie strony. Po zakończeniu kontener i katalog próby są usuwane. Zweryfikowane wycinki pozostają w `out/releases/`. Wskaźnik `out/active` zmienia się atomowo dopiero po weryfikacji. Nie usuwaj katalogu aktywnego wydania. Po wymuszonym przerwaniu procesu sprawdź, czy przebieg już nie działa, zanim usuniesz ewentualną pustą blokadę `out/.replay-lock`.
 
 ### Sprawdzenie dashboardu
 
 `make test` sprawdza m.in. odpowiedzi REST API, w tym 503 i ponowienie. `make test-dashboard` sprawdza półotwarte okno dowodu oraz odrzucanie niepoprawnego pliku ewaluatora. W CI ten krok działa osobno na Node.js 24. Po `make dashboard` otwórz http://127.0.0.1:5173. Sprawdź widok na dużym ekranie i przy szerokościach 390 oraz 320 px.
 
-1. Przełącz na Gęstość. Wybierz pierwszą strefę rankingu i przejdź z listy pomiarów do telefonu.
-2. Wybierz `p017` i przejazd oznaczony GPS. Sprawdź, czy kolejna próbka zmienia godzinę i położenie na mapie. Wróć do profilu.
-3. W Prognozach uruchom odtwarzanie, zatrzymaj i zmień prędkość. Przesuń suwak do innej godziny i sprawdź okres w panelu.
-4. W informacjach o wydaniu wczytaj [plik porównania](publication.md#dashboard-i-rest-api). Przy innym `release_id` oczekuj błędu. Przy zgodnym wydaniu włącz i wyłącz porównanie w profilu.
-5. Użyj ⌘K lub Ctrl+K, wyszukaj `p042`, naciśnij Enter i sprawdź identyfikator w profilu. Wyszukaj aktywną strefę, np. Chelsea o 08:00. Sprawdź jasny i ciemny motyw oraz stałe położenie i wymiary panelu i mapy przy zmianie widoków. W narzędziach przeglądarki sprawdź pojedyncze pobranie wydania i ponowienie po błędzie 503.
+1. O 08:00 sprawdź liczbę telefonów z pomiarem względem katalogu 100 postaci. Wybierz rejon z wykresu, skupisko i kategorię. Sprawdź zmianę statystyk. W ścieżce nawigacji w nagłówku wybierz rejon, pomijając skupisko. Sprawdź przywrócenie filtrów, zakresu czasu i pozycji mapy oraz usunięcie dalszych kroków ze ścieżki.
+2. W kalendarzu ustaw zakres 07:00–10:00 dla jednej daty i kliknij Zastosuj. Sprawdź trzy godziny oceny, odtwarzanie po zwinięciu wykresu i zmianę rozmiaru obu paneli klawiaturą i myszą.
+3. Skrótem ⌘K lub Ctrl+K znajdź `p017`. Wybierz przejazd GPS, zmień próbkę i wróć do populacji. Sprawdź jasny motyw i porównanie z plikiem ewaluatora dla właściwego wydania.
+4. Sprawdź pobranie GPS bieżącej i kolejnej godziny oraz dowodów dopiero po wyborze postaci. Dla Jonesa wybierz 2 lutego 2026, potem pierwszy tydzień i pełne 30 dni. Sprawdź kolejno 2, 14 i 60 przejazdów, opcje Trasa i GPS, przełączenie osoba–telefon i cofnięcie zakresu. Przypnij grupę, wybierz przedział wieku, wróć do populacji, wybierz miejsce OSM i rejon. Testy Go obejmują brak dostępu do szczegółów poza symulacją, próg grupy, granicę godziny, prognozę bez wycieku celu i agregatowy eksport v2.
+
+5. Z przeglądu populacji otwórz popularne miejsce, wybierz osobę z listy i porównaj ją z grupą wieku. Sprawdź skalę procentową, luki dla godzin ukrytych oraz powrót do miejsca. Przełącz wykres na aktywność i strukturę ruchu. Zapisz widok, zmień filtry i odtwórz widok po odświeżeniu karty. Sprawdź też zmianę zakresu na dzień, tydzień i miesiąc. Testy TypeScript obejmują granice lokalnych dni, pominięcie ukrytych godzin i porównanie klas ruchu.
 
 ## Siedem poziomów testów
 
@@ -132,3 +133,7 @@ Wynik testu z AWS Emulator nie zwalnia z powyższych kontroli w środowisku dev.
 - **Każdy PR** przechodzi kontrolę formatowania, go vet, testy Go, kontrakty i testy Terraform bez poświadczeń AWS. Testy Go uruchamiamy także z wykrywaniem wyścigów na wspieranej platformie. Integrację lokalną dołączymy wraz z implementacją przepływu.
 - **Przed wdrożeniem na dev** jawny workflow sprawdza konto i region dev względem dozwolonej listy, wdraża izolowany stos z zatwierdzonego planu i wykonuje mały zestaw AWS. Konto produkcyjne nie jest celem testów. Oddzielny test MQTT jest wymagany dla zmian wejścia i przed pierwszym pełnym wydaniem.
 - **Po teście** eksportujemy raport poza stos i wykonujemy [procedurę usuwania dev](terraform.md#usuwanie-dev), także po awarii. Pozostałe zasoby lub niepełna weryfikacja oznaczają błąd zadania CI. Oznaczenia właściciela i czasu wygaśnięcia pozwalają wykryć pozostałości. Pełne przebiegi 7 i 84 dni uruchamiamy oddzielnie od testów PR.
+
+## Historia populacji
+
+Po [odtworzeniu 90 dni](population.md) polecenie `SENTINEL_HISTORY_TEST="out/$(cat out/active)" go test -count=1 -run TestSimulationHistory -v ./cmd/dashboard-api` sprawdza realne wydanie z domyślnym ziarnem i 100 osobami. Obejmuje 2159 godzin z przejściem na czas letni, zgodność rozkładów i liczności, zajęcia właścicieli, wiele telefonów, grupę wieku, miejsca, przepływy, anomalie, ocenę tygodnia i profil z GPS. Zwykłe `make test` pomija duży eksport. Mała próba w `internal/simulator` sprawdza deterministyczność, wyłączność Raw, zmienioną zawartość rejestru, zmianę czasu, opóźnienie, kolejność i deduplikację w Clean.
