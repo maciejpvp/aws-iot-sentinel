@@ -1,10 +1,18 @@
 # aws-iot-sentinel · analiza mobilności na AWS
 
-**Phase 4 · Analytics Engine · pierwsze lokalne testy wizyt i miejsc**
+**Phase 6 · lokalny dashboard 2D · integracja AWS czeka na wdrożenie**
 
 System przyjmuje pozycje GPS telefonów i rekonstruuje z historii w S3 ruch populacji, rutyny urządzeń i przewidywane kolejne miejsca. W demonstracji używamy syntetycznych telefonów i obserwacji w rzeczywistym układzie ulic OpenStreetMap. Przykładowy obszar to Nowy Jork. Dane OSM opisują geografię. Zachowania i relacje pochodzą z danych testowych.
 
 ![Dwie ścieżki wejścia do S3 i wspólna analiza](docs/flow.svg)
+
+## Dashboard offline
+
+Po przygotowaniu narzędzi opisanych poniżej uruchom `make dashboard` i otwórz **`out/sentinel.html`** w przeglądarce. Przy pierwszym uruchomieniu potrzebny jest działający Docker z około 4 GiB pamięci na [lokalny przebieg Trino](docs/testing.md#zintegrowane-wydanie-lokalne). Gotowy plik zawiera mapę i dane. Otwiera się bez serwera, sieci, Dockera i dostępu do AWS.
+
+Wybierz **Gęstość** i kliknij strefę, aby zobaczyć telefony w okolicy. W widoku **Urządzenia** wybierz `p017` i przejazd z przyciskiem **GPS**. Strzałki przełączają kolejne pomiary potwierdzające wyjście. W **Prognozach** porównasz przewidywaną aktywność z pomiarem w tych samych strefach.
+
+Demo obejmuje 30 dni historii 26 syntetycznych telefonów. Oś czasu odtwarza 3 marca 2026 w Nowym Jorku. `make dashboard` ponownie wykorzystuje aktywne wydanie. Aby przeliczyć historię po zmianie reguł lub SQL, wykonaj `make test-local`, następnie `make dashboard`.
 
 ## Start lokalny
 

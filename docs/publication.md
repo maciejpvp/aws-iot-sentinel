@@ -177,3 +177,17 @@ Przykład rachunkowy dla 100 kwalifikujących się profili jednego dnia. Spośr�
 [Publisher](../internal/release/publish.go) publikuje jeden dzień końcowy i kontekst historyczny w profilu. Zapisuje osobne pliki godzin GPS w UTC, wizyt, przejazdów, epizodów, ocen miejsc i prognoz. Wycinki do przeglądu wyjść zawierają początek i koniec przeglądu oraz klucz wizyty. Agregaty wspierające ocenę miejsca znajdują się w `votes`. Pełne surowe ślady z poprzednich dni i etykiety przyszłego celu nie wchodzą do eksportu. Metryki oceny są oddzielone od rekordów decyzji.
 
 Manifest v1 zawiera mapę SHA-256 dla każdego wycinka. [Odczyt](../internal/release/load.go) sprawdza listę referencji, zgodność wydania, czasu odcięcia, telefonu i skróty. Pomija pliki niezależnej oceny spoza manifestu. Testy obejmują awarię przed zapisem manifestu, uszkodzenie pliku i odwołanie do innej wersji. Lokalny system plików zapewnia atomową zmianę wskaźnika. W AWS potrzebujemy warunkowej zmiany wskaźnika S3, oddzielnych prefiksów prób i integracji Step Functions. Nie uruchomiono tej ścieżki.
+
+## Dashboard offline
+
+`make dashboard` odczytuje `out/active`. Gdy wskaźnik nie istnieje, uruchamia `make test-local`. [Pakiet Go](../dashboard/main.go) weryfikuje wydanie przez `release.Load`, dołącza jego wycinki do HTML i zastępuje `out/sentinel.html` dopiero po zapisie całego pliku tymczasowego. Błąd weryfikacji pozostawia poprzedni HTML na dysku. Plik zawiera współrzędne i dowody GPS, więc pozostaje poza Git. Podkład pochodzi z [lokalnego wycinka OpenStreetMap](../testdata/nyc/README.md).
+
+Suwak zmienia czas pomiarów w ostatnim dniu wydania. Gęstość i prognozy dotyczą całej wskazanej godziny. Profile i pełne trasy uwzględniają dane do zamknięcia dnia. Ranking następnych miejsc pokazuje ostatnią decyzję do chwili wybranej na suwaku. Przesuwanie czasu nie uruchamia analityki w przeglądarce.
+
+Opcjonalny plik ewaluatora służy wyłącznie do nałożenia znanych miejsc na ślad. Przykład formatu z umownym punktem testowym
+
+```json
+{"run_id":"nyc","release_id":"v01","places":[{"phone_id":"p017","lat_deg":40.748,"lon_deg":-73.985}]}
+```
+
+Plik JSON do 1 MB wczytuje się ręcznie w informacjach o wydaniu. Przeglądarka wymaga zgodnych identyfikatorów przebiegu i wydania, znanych telefonów i poprawnych współrzędnych. Porównanie pozostaje w pamięci karty. Nie trafia do HTML na dysku ani do obliczeń prognoz.

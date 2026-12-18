@@ -55,3 +55,9 @@ cleanup-aws: check-terraform
 
 test-local: check-go
 	bash tests/local/run.sh
+
+.PHONY: dashboard
+
+dashboard: check-go
+	@test -f out/active || $(MAKE) test-local
+	go run ./dashboard

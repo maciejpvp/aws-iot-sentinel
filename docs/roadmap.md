@@ -70,11 +70,11 @@ Na razie budujemy tylko **dev**. Każda faza ma sprawdzalny wynik. Od pierwszego
 
 ## 6. Dashboard 2D
 
-- [ ] Wyświetlić na podkładzie OpenStreetMap oś czasu, zagęszczenie populacji i prognozy.
-- [ ] Powiązać profile syntetycznych urządzeń z trasami, niepewnością GPS i dowodami. Umożliwić opcjonalne porównanie z truth.
-- [ ] Czytać opublikowane wycinki bez poświadczeń AWS w przeglądarce. Jeśli dojdą zasoby hostingu, objąć je tym samym cyklem usuwania dev.
+- [x] Wyświetlić na podkładzie OpenStreetMap oś czasu, zagęszczenie populacji i prognozy.
+- [x] Powiązać profile syntetycznych urządzeń z trasami, niepewnością GPS i dowodami. Umożliwić opcjonalne porównanie z truth.
+- [x] Czytać opublikowane wycinki bez poświadczeń AWS w przeglądarce. Jeśli dojdą zasoby hostingu, objąć je tym samym cyklem usuwania dev.
 
-**Odbiór.** Użytkownik przechodzi od agregatu do obserwacji źródłowych. Lokalnie pobrane wydanie można przeglądać po usunięciu infrastruktury dev.
+**Odbiór lokalny.** [Dashboard](../dashboard/) działa offline jako pojedynczy HTML z [wydaniem](publication.md#dashboard-offline) wskazanym przez `out/active`. Sprawdzono przejście od strefy do telefonu i próbek GPS w przeglądarce bez sieci. Nie dodano zasobów hostingu. Pobranie wydania z AWS i weryfikacja po usunięciu dev pozostają do sprawdzenia przy odbiorze AWS.
 
 ## Dalszy plan · graf współobecności
 
