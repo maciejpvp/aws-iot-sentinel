@@ -105,6 +105,7 @@ func TestBadInput(t *testing.T) {
 		want   error
 	}{
 		{"checksum", func(m *v1.InputManifest) { m.Objects[1].SHA256 = strings.Repeat("0", 64) }, jobs.ErrInvalid},
+		{"measurement after delivery", func(m *v1.InputManifest) { m.Objects[0].AvailableMS = 1772452769999 }, jobs.ErrInvalid},
 		{"wrong run", func(m *v1.InputManifest) { m.RunID = "r02" }, jobs.ErrInvalid},
 		{"wrong zone", func(m *v1.InputManifest) { m.Timezone = "UTC" }, jobs.ErrInvalid},
 		{"missing records", func(m *v1.InputManifest) { m.Expected[0].UniquePositions++ }, jobs.ErrIncomplete},
@@ -242,5 +243,20 @@ func TestLocalWindow(t *testing.T) {
 				t.Fatalf("incorrect local window handling: %v", err)
 			}
 		})
+	}
+}
+
+func TestCleanRecoveryRejectsInvalidDigest(t *testing.T) {
+	ctx := t.Context()
+	in := fixture(t)
+	job := jobs.CleanJob{Input: in, Output: in, Rules: configs.Baseline(), Shards: 1}
+	m, err := job.Run(ctx, duplicateJob)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Partitions[0].SHA256 = "bad"
+	replaceJSON(t, in, m.ManifestKey(), m)
+	if _, err := job.Committed(ctx, duplicateJob); !errors.Is(err, jobs.ErrInvalid) {
+		t.Fatal("corrupt retry manifest accepted")
 	}
 }

@@ -3,14 +3,14 @@ WITH hours AS (
  from_unixtime(hour_ms/1000,'America/New_York') AS ts
  FROM hourly GROUP BY hour_ms
 ), slots AS (
- SELECT *,count(*) OVER (PARTITION BY date(ts),hour(ts)) AS repeats FROM hours
+ SELECT *,hour(ts)=hour(ts - INTERVAL '1' HOUR) OR hour(ts)=hour(ts + INTERVAL '1' HOUR) AS repeated FROM hours
 ), pairs AS (
  SELECT t.hour_ms,t.decision_ms,h.hour_ms AS previous_ms,
  date_diff('day',date(h.ts),date(t.ts)) AS age_days
  FROM (SELECT *, CAST(1000*to_unixtime(date_trunc('day',ts)) AS bigint)-1 AS decision_ms FROM slots) t
  JOIN slots h ON hour(t.ts)=hour(h.ts) AND day_of_week(t.ts)=day_of_week(h.ts)
  WHERE date_diff('day',date(h.ts),date(t.ts)) BETWEEN 7 AND 28 AND h.known_ms<=t.decision_ms
- AND (t.repeats=1 AND h.repeats=1 OR timezone_hour(h.ts)=timezone_hour(t.ts))
+ AND (NOT t.repeated AND NOT h.repeated OR timezone_hour(h.ts)=timezone_hour(t.ts))
 ), cells AS (
  SELECT cell_id,min(known_ms) AS first_ms FROM hourly GROUP BY cell_id
 ), samples AS (

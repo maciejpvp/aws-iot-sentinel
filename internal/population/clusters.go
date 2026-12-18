@@ -20,7 +20,7 @@ type Distribution struct {
 	Clusters, Cells []Cluster
 }
 
-func (c *Cluster) add(g PopulationGroup) {
+func (c *Cluster) add(g *PopulationGroup) {
 	if c.Counts == nil {
 		c.Counts = map[string]int{}
 	}
@@ -44,14 +44,14 @@ func (c *Cluster) finish() {
 }
 
 // Clusters are connected components of occupied cells, recomputed after filtering.
-func distribution(groups []PopulationGroup, spatial bool) Distribution {
-	d := Distribution{Movement: map[string]string{}, Areas: map[string]int{}, Counts: map[string]int{}, Clusters: []Cluster{}, Cells: []Cluster{}}
-	cells := map[Location][]PopulationGroup{}
+func distribution(groups []*PopulationGroup, spatial bool, regions map[Location]string) Distribution {
+	d := Distribution{Movement: make(map[string]string, len(groups)), Areas: map[string]int{}, Counts: map[string]int{}, Clusters: []Cluster{}, Cells: []Cluster{}}
+	cells := map[Location][]*PopulationGroup{}
 	for _, g := range groups {
 		for _, id := range g.Members {
 			d.Movement[id] = g.Movement
 		}
-		d.Areas[g.Location.Region()] += g.Count
+		d.Areas[regions[g.Location]] += g.Count
 		d.Counts[g.Movement] += g.Count
 		if spatial {
 			cells[g.Location] = append(cells[g.Location], g)

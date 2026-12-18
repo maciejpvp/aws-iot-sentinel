@@ -62,7 +62,8 @@ run "bounded_temporary_worker" {
       !strcontains(aws_iam_role_policy.execution.policy, "s3:") &&
       !strcontains(aws_iam_role_policy.task.policy, "truth") &&
       !strcontains(aws_iam_role_policy.task.policy, "results") &&
-      jsondecode(aws_iam_role_policy.task.policy).Statement[0].Resource == ["arn:aws:s3:::iot-dev-test-data/raw/positions/v1/*", "arn:aws:s3:::iot-dev-test-data/control/*"]
+      !strcontains(jsonencode(jsondecode(aws_iam_role_policy.task.policy).Statement[1]), "/raw/") &&
+      jsondecode(aws_iam_role_policy.task.policy).Statement[0].Resource == ["arn:aws:s3:::iot-dev-test-data/raw/positions/v1/*", "arn:aws:s3:::iot-dev-test-data/raw/entities/v1/devices.json", "arn:aws:s3:::iot-dev-test-data/control/*"]
     )
     error_message = "Restrict input access to the data bucket."
   }

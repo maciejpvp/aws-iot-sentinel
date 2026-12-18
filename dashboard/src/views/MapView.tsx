@@ -115,10 +115,10 @@ export function MapView({ d }: { d: Dashboard }) {
           <b>{period(d.slot)}</b>
         )}
         {d.restricted ? null : d.phone ? (
-          <span>{d.phone.id} · GPS</span>
+          <span>{d.phone.id} · GPS z okresu</span>
         ) : (
           <>
-            <span>{manifest ? '● GPS · ◉ szacowana pozycja' : 'Gęstość'}</span>
+            <span>{manifest ? 'GPS w chwili · kolor wg netto w godzinie' : 'Telefony w polu · kolor dominującej klasy netto'}</span>
             {Object.entries(categories).map(([k, item]) => (
               <button
                 key={k}

@@ -41,7 +41,7 @@ export const views = {
 } as const
 type Saved = { filter: Filter; range: [number, number]; view: View }
 export function Context({ d }: { d: Dashboard }) {
-  const key = 'sentinel.views.' + (manifest?.release_id ?? hours[0])
+  const key = ['sentinel.views', manifest?.run_id, manifest?.release_id, hours[0], hours.at(-1), manifest?.input_sha256].join('.')
   const [saved, setSaved] = useState<Saved[]>(() => {
     try {
       const values: Saved[] = JSON.parse(sessionStorage.getItem(key) ?? '[]')
@@ -121,7 +121,7 @@ export function Context({ d }: { d: Dashboard }) {
           [
             ['cohort', 'Grupa', Object.entries(cohorts).map(([id, c]) => [id, c.Name])],
             ['region', 'Rejon', landmarks.map(([r]) => [r, r])],
-            ['movement', 'Ruch', Object.entries(categories).map(([id, c]) => [id, c.label])],
+            ['movement', 'Przemieszczenie netto', Object.entries(categories).map(([id, c]) => [id, c.label])],
           ] as const
         ).map(
           ([k, name, options]) =>

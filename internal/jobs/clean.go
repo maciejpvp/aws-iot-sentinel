@@ -119,7 +119,7 @@ func (j CleanJob) Committed(ctx context.Context, jobKey string) (v1.CleanManifes
 		return want, err
 	}
 	var got v1.CleanManifest
-	if err := json.Unmarshal(data, &got, json.RejectUnknownMembers(true)); err != nil || got.CleanRequest != want.CleanRequest || got.InputSHA256 != want.InputSHA256 {
+	if err := json.Unmarshal(data, &got, json.RejectUnknownMembers(true)); err != nil || got.CleanRequest != want.CleanRequest || got.InputSHA256 != want.InputSHA256 || got.ValidatePartitions() != nil {
 		return want, ErrInvalid
 	}
 	return got, nil
@@ -211,7 +211,7 @@ func (j CleanJob) ingest(ctx context.Context, s *spool, result *v1.CleanManifest
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if p.MeasuredMS < start || p.MeasuredMS >= end {
+		if p.MeasuredMS > obj.AvailableMS || p.MeasuredMS < start || p.MeasuredMS >= end {
 			return ErrInvalid
 		}
 		line++

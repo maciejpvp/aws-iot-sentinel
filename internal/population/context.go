@@ -4,6 +4,9 @@ import (
 	"math"
 	"slices"
 	"strings"
+
+	"github.com/maciejpvp/aws-iot-sentinel/configs"
+	"github.com/maciejpvp/aws-iot-sentinel/internal/telemetry"
 )
 
 type POI struct {
@@ -17,9 +20,9 @@ type Cohort struct {
 }
 
 var Cohorts = map[string]Cohort{
-	"moving": {Name: "W ruchu", Moving: true},
+	"moving": {Name: "Przemieszczenie ≥ 100 m", Moving: true},
 	"young":  {Name: "18–44 lata", MinAge: 18, MaxAge: 44},
-	"older":  {Name: "45+ lat", MinAge: 45, MaxAge: 120},
+	"older":  {Name: "45–120 lat", MinAge: 45, MaxAge: 120},
 	"middle": {Name: "30–59 lat", MinAge: 30, MaxAge: 59},
 }
 
@@ -39,7 +42,7 @@ func (v View) Enrich(places []POI) map[string]POI {
 	grid := map[Location][]point{}
 	cell := func(x, y float64) Location { return Location{int(math.Floor(x / Side)), int(math.Floor(y / Side))} }
 	for _, p := range places {
-		x, y := (p.Lon+73.99)*84460, (p.Lat-40.75)*111050
+		x, y := telemetry.Project(p.Lat, p.Lon, configs.Baseline())
 		l := cell(x, y)
 		for i := -1; i <= 1; i++ {
 			for j := -1; j <= 1; j++ {

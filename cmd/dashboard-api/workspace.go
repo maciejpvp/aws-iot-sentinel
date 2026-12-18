@@ -3,7 +3,9 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"slices"
 	"strconv"
@@ -97,8 +99,9 @@ func workspace(files map[string]json.RawMessage, synthetic bool, src jobs.Source
 				http.NotFound(w, r)
 				return
 			}
-			from, until, ok := interval(r, doc.View)
-			if !ok {
+			q, err := url.ParseQuery(r.URL.RawQuery)
+			from, until, ok := interval(q, doc.View)
+			if err != nil || !ok || len(q) != 0 && (!q.Has("from") || len(q) != 2) {
 				http.Error(w, "invalid interval", 400)
 				return
 			}
@@ -116,6 +119,10 @@ func workspace(files map[string]json.RawMessage, synthetic bool, src jobs.Source
 			respond(w, result)
 		})
 	} else {
+		// Avoid retaining embedded synthetic data through the workspace closure.
+		files = map[string]json.RawMessage{"district.geojson": files["district.geojson"]}
+		doc.Devices = nil
+		doc.View.Tracks = nil
 		// Suppress before any user filters. Never return complementary totals or raw manifest references.
 		doc.View.Groups = slices.DeleteFunc(doc.View.Groups, func(g population.PopulationGroup) bool { return g.Count < population.Minimum })
 		for i := range doc.View.Groups {
@@ -140,7 +147,17 @@ func workspace(files map[string]json.RawMessage, synthetic bool, src jobs.Source
 		respond(w, result)
 	})
 	mux.HandleFunc("GET /api/v1/population", func(w http.ResponseWriter, r *http.Request) {
-		q := r.URL.Query()
+		q, err := url.ParseQuery(r.URL.RawQuery)
+		if err != nil {
+			http.Error(w, "invalid query", 400)
+			return
+		}
+		for key, values := range q {
+			if !slices.Contains([]string{"from", "until", "movement", "region", "cohort", "origin", "place", "device", "cell"}, key) || key != "cell" && len(values) != 1 || slices.Contains(values, "") {
+				http.Error(w, "invalid filter", 400)
+				return
+			}
+		}
 		f := population.Filter{Region: q.Get("region"), Movement: q.Get("movement")}
 		f.Ages = ages
 		f.Owners = owners
@@ -172,7 +189,7 @@ func workspace(files map[string]json.RawMessage, synthetic bool, src jobs.Source
 			return
 		}
 		var ok bool
-		f.From, f.Until, ok = interval(r, doc.View)
+		f.From, f.Until, ok = interval(q, doc.View)
 		if !ok {
 			http.Error(w, "invalid interval", 400)
 			return
@@ -195,11 +212,15 @@ func respond(w http.ResponseWriter, value any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	_ = json.NewEncoder(w).Encode(value)
+	if err := json.NewEncoder(w).Encode(value); err != nil {
+		log.Print("workspace response interrupted")
+	}
 }
 
-func interval(r *http.Request, v population.View) (int64, int64, bool) {
-	q := r.URL.Query()
+func interval(q url.Values, v population.View) (int64, int64, bool) {
+	if len(q["from"]) > 1 || len(q["until"]) > 1 {
+		return 0, 0, false
+	}
 	if !q.Has("from") && !q.Has("until") {
 		return v.Start, v.End, true
 	}

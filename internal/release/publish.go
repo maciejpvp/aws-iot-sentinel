@@ -194,7 +194,7 @@ func (p Publisher) Run(ctx context.Context, key, date string, basemap []byte) (s
 		return "", err
 	}
 	city := "city/" + date + ".json"
-	if err = e.save(ctx, city, record{"start_ms": day.Start.UnixMilli(), "end_ms": day.End.UnixMilli(), "cells": cells, "cell_size_m": 250}); err != nil {
+	if err = e.save(ctx, city, record{"start_ms": day.Start.UnixMilli(), "end_ms": day.End.UnixMilli(), "cells": cells, "cell_size_m": population.Side}); err != nil {
 		return "", err
 	}
 	manifest := record{"schema_version": 3, "rules_version": m.RulesVersion, "timezone": p.Rules.Timezone, "input_sha256": m.InputSHA256,
@@ -257,7 +257,7 @@ func (e edition) cells(tables map[string][]record) (map[string][2]float64, error
 			if errX != nil || errY != nil {
 				return nil, jobs.ErrInvalid
 			}
-			lat, lon := e.coords((float64(i)+0.5)*250, (float64(j)+0.5)*250)
+			lat, lon := e.coords((float64(i)+0.5)*population.Side, (float64(j)+0.5)*population.Side)
 			cells[id] = [2]float64{lon, lat}
 		}
 	}

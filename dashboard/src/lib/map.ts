@@ -12,6 +12,7 @@ import {
   type Analysis,
   type Cluster,
 } from './release'
+import { lowerBound } from './selection'
 import { streetAnchor, streetLabels } from './streetLabels'
 import { position, type Tracks } from './playback'
 import type { Coord, Point, Review, Phone, Truth } from './types'
@@ -318,7 +319,7 @@ export function drawLayer(
     badge(placeLabel(p.profile, v.place_id), x, y + 26, mint)
   }
   if (review || z > 6) {
-    const points = review ? trace : trace.filter((q) => Math.abs(now - q.measured_ms) <= 150000)
+    const points = review ? trace : trace.slice(lowerBound(trace, now - 150000), lowerBound(trace, Math.floor(now + 150000) + 1))
     for (const q of points) {
       const [x, y] = project(coords(q)),
         r = q.accuracy_m * scale

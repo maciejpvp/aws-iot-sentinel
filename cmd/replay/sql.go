@@ -158,6 +158,11 @@ func sqlStage(ctx context.Context, root *os.Root, server trino) error {
 		} else if err := server.query(ctx, statement+string(query), nil); err != nil {
 			return err
 		}
+		if name == "activity" {
+			if err := checkActivity(ctx, server, string(query)); err != nil {
+				return err
+			}
+		}
 		if name == "next_place" {
 			if err := checkHistory(ctx, server, string(query)); err != nil {
 				return err
@@ -194,6 +199,25 @@ func checkHistory(ctx context.Context, server trino, sql string) error {
 	}
 	if differences.Len() != 0 {
 		return fmt.Errorf("future observations changed historical predictions")
+	}
+	return nil
+}
+
+// Four Mondays in January, plus a future cell. The target must not enter its own median.
+func checkActivity(ctx context.Context, server trino, sql string) error {
+	const fixture = `(SELECT 'a' AS cell_id, 1767618000000 + d*BIGINT '604800000' AS hour_ms,
+	1767618000000 + d*BIGINT '604800000' + 3600000 AS known_ms, n AS device_minutes
+	FROM (VALUES (0,2),(1,4),(2,8),(3,10),(4,99)) AS history(d,n)
+	UNION ALL SELECT 'future',1770037200000,1770040800000,1)`
+	query := "WITH replay AS (" + strings.ReplaceAll(sql, "hourly", fixture) + `)
+	SELECT count(*) AS failures FROM replay WHERE hour_ms=1770037200000
+	HAVING count(*)<>1 OR count_if(cell_id='a' AND sample_hours=4 AND baseline=10 AND predicted_device_minutes=6 AND actual=99)<>1`
+	var failures bytes.Buffer
+	if err := server.query(ctx, query, &failures); err != nil {
+		return err
+	}
+	if failures.Len() != 0 {
+		return fmt.Errorf("incorrect activity forecast or target leakage")
 	}
 	return nil
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -48,7 +49,7 @@ func TestRegister(t *testing.T) {
 	c := Catalog{Client: f, Bucket: "lake", Database: "test", Table: "positions"}
 	req := v1.CleanRequest{SchemaVersion: 1, RunID: "r01", ReleaseID: "v01", AttemptID: "a01"}
 	const day = "2026-03-02"
-	m := v1.CleanManifest{CleanRequest: req, RawRows: 4, CleanRows: 3, Duplicates: 1, Partitions: []v1.CleanPartition{{EventDate: day, Rows: 3, Key: req.PartitionKey(day)}}}
+	m := v1.CleanManifest{CleanRequest: req, RawRows: 4, CleanRows: 3, Duplicates: 1, Partitions: []v1.CleanPartition{{EventDate: day, SHA256: strings.Repeat("a", 64), Rows: 3, Key: req.PartitionKey(day)}}}
 	f.failure = errors.New("access denied")
 	if !errors.Is(c.Register(ctx, m), f.failure) {
 		t.Fatal("ignored Glue failure")

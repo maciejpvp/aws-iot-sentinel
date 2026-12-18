@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { initial, type Camera } from '../lib/map'
 import { wheelZoom, zoomAt } from '../lib/zoom'
 
@@ -15,7 +15,7 @@ export function useCamera() {
     stop()
     update(next)
   }
-  function moveTo(target: Camera) {
+  const moveTo = useCallback((target: Camera) => {
     stop()
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return update(target)
     const start = performance.now()
@@ -31,7 +31,7 @@ export function useCamera() {
       frame.current = requestAnimationFrame(step)
     }
     frame.current = requestAnimationFrame(step)
-  }
+  }, [camera])
   function scrollZoom(mode: number, delta: number, x: number, y: number) {
     if (!delta) return
     const z = wheelZoom(wheel.current?.z ?? camera.z, mode, delta)

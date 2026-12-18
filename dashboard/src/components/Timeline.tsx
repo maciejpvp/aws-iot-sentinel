@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { memo, useState } from 'react'
 import { Dialog, DialogContent, DialogTrigger } from './ui/dialog'
 import { windowFor, type Range } from '../lib/windows'
 import { Rhythm } from '../views/Explore'
@@ -6,12 +6,13 @@ import { Movement } from '../views/ActivityView'
 import { label } from './Relations'
 import { ChevronDown, ChevronUp, Play, Pause, CalendarDays, ChartNoAxesCombined } from 'lucide-react'
 import type { Dashboard } from '../hooks/useDashboard'
-import { date, iso, dates, days, dayStart, hour, hours, period, time, number } from '../lib/release'
+import { boundary, workspace, date, iso, dates, days, dayStart, hour, hours, period, time, number } from '../lib/release'
 import { Button } from './ui/button'
 
 export function RangePicker({ d }: { d: Dashboard }) {
   const [open, setOpen] = useState(false)
   const [[lo, hi], setRange] = useState<Range>([d.lo, d.hi])
+  const partial = dates[d.lo - 1] === dates[d.lo] || dates[d.hi + 1] === dates[d.hi]
   return (
     <Dialog
       open={open}
@@ -23,12 +24,13 @@ export function RangePicker({ d }: { d: Dashboard }) {
       <DialogTrigger asChild>
         <Button variant="outline" size="sm" className="range">
           <CalendarDays />
-          {date(hours[d.lo])}
+          {date(hours[d.lo])}{partial && ' ' + boundary(hours[d.lo])}
           {dates[d.lo] !== dates[d.hi] && ' – ' + date(hours[d.hi])}
+          {partial && ' – ' + boundary(hours[d.hi] + hour)}
           <ChevronDown />
         </Button>
       </DialogTrigger>
-      <DialogContent title="Zakres analizy · Nowy Jork">
+      <DialogContent title={'Zakres analizy · ' + workspace.timezone}>
         <div className="grid grid-cols-2 gap-3">
           <span>Od</span>
           <span>Do</span>
@@ -60,7 +62,7 @@ export function RangePicker({ d }: { d: Dashboard }) {
               {hours.map((t, i) =>
                 dates[i] === dates[idx] ? (
                   <option key={i} value={i} disabled={k ? i < lo : i > hi}>
-                    {time(t + k * hour)}
+                    {boundary(t + k * hour)}{k && iso(t + hour) !== dates[i] ? ' (+1)' : ''}
                   </option>
                 ) : null,
               )}
@@ -84,14 +86,14 @@ export function RangePicker({ d }: { d: Dashboard }) {
     </Dialog>
   )
 }
-function Chart({ d }: { d: Dashboard }) {
+const Chart = memo(function Chart(d: Pick<Dashboard, 'series' | 'view' | 'comparison' | 'lo' | 'hi' | 'slot' | 'seek'>) {
   const [hover, setHover] = useState<number>()
   const rows = d.series
-  const ref = d.comparison?.data.Series.slice(d.lo, d.hi + 1)
   const detail = d.view === 'forecast'
-  const relative = !!ref && !detail
+  const ref = detail ? undefined : d.comparison?.data.Series.slice(d.lo, d.hi + 1)
+  const relative = !!ref
   const scale = (v: (typeof rows)[number]) =>
-    v.Total < 0 ? null : relative ? (v.Total ? (100 * v.Moving) / v.Total : null) : v.Moving
+    !v.Classified ? null : relative ? (100 * v.Moving) / v.Classified : v.Moving
   const tickEvery = Math.ceil(rows.length / (innerWidth < 700 ? 4 : 9))
   const dayTicks = [...new Set(dates.slice(d.lo, d.hi + 1))]
   const dayStep = Math.ceil(dayTicks.length / (innerWidth < 700 ? 4 : 9))
@@ -112,11 +114,12 @@ function Chart({ d }: { d: Dashboard }) {
   const index = hover != null && rows[hover] ? hover : d.slot - d.lo
   const value = rows[index]
   const series = [
-    { color: 'var(--color-primary)', values: rows.map(scale) },
+    { color: 'var(--color-primary)', values: rows.map((r, i) => ref && !ref[i].Classified ? null : scale(r)) },
     { color: '#44cbb0', values: relative ? [] : rows.map((r) => r.Forecast) },
-    { color: '#b292ff', values: ref?.map(scale) ?? [] },
+    { color: '#b292ff', values: ref?.map((r, i) => rows[i].Classified ? scale(r) : null) ?? [] },
   ]
   const ticks = Math.min(4, peak)
+  const display = (value: number | null) => value == null ? '—' : number(value, 1) + (relative ? '%' : '')
   return (
     <div className="plot">
       {Array.from({ length: ticks + 1 }, (_, i) => (
@@ -200,7 +203,7 @@ function Chart({ d }: { d: Dashboard }) {
         })}
       </svg>
       <div className="cursor" style={{ left: x(index) / 10 + '%' }}>
-        {scale(value) != null && <i style={{ top: y(scale(value)!) + '%' }} />}
+        {series[0].values[index] != null && <i style={{ top: y(scale(value)!) + '%' }} />}
       </div>
       <div className="absolute inset-0 flex" onMouseLeave={() => setHover(undefined)}>
         {rows.map((v, i) => {
@@ -208,8 +211,8 @@ function Chart({ d }: { d: Dashboard }) {
             date(v.HourMS) +
             ' · ' +
             period(i + d.lo) +
-            ' · ruch ' +
-            (v.Total < 0 ? '—' : v.Moving) +
+            ' · netto ≥100 m ' +
+            display(series[0].values[i]) +
             ' · prognoza ' +
             number(v.Forecast, 1)
           return (
@@ -226,7 +229,7 @@ function Chart({ d }: { d: Dashboard }) {
                 : (!i || dates[d.lo + i] !== dates[d.lo + i - 1]) &&
                   dayTicks.indexOf(dates[d.lo + i]) % dayStep === 0) && (
                 <span className="absolute -bottom-5 left-1/2 -translate-x-1/2 whitespace-nowrap text-[10px] subtle">
-                  {rows.length <= 36 ? time(v.HourMS) : date(v.HourMS).slice(0, -5)}
+                  {rows.length <= 36 ? boundary(v.HourMS) : date(v.HourMS).slice(0, -5)}
                 </span>
               )}
             </button>
@@ -240,24 +243,17 @@ function Chart({ d }: { d: Dashboard }) {
             index < rows.length / 2 ? { left: x(index) / 10 + '%' } : { right: 100 - x(index) / 10 + '%' }
           }
         >
-          {date(value.HourMS)} · {time(value.HourMS)}
+          {date(value.HourMS)} · {boundary(value.HourMS)}
           <br />
-          Ruch {relative ? number(scale(value), 1) + '%' : value.Total < 0 ? '—' : value.Moving} · prognoza{' '}
-          {number(value.Forecast, 1)}
-          <br />
-          Wczoraj {number(value.PreviousMoving)}
-          {ref &&
-            ' · przypięta ' +
-              (relative
-                ? number(scale(ref[index]), 1) + '%'
-                : ref[index].Total < 0
-                  ? '—'
-                  : ref[index].Moving)}
+          ≥100 m {display(series[0].values[index])}
+          {relative ? ' · przypięta ' + display(series[2].values[index]) : (
+            <> · prognoza {number(value.Forecast, 1)}<br />Wczoraj {number(value.PreviousMoving)}</>
+          )}
         </div>
       )}
     </div>
   )
-}
+})
 export function Timeline({ d }: { d: Dashboard }) {
   const [mode, setMode] = useState('line')
   const chart = d.view === 'forecast' || (d.restricted && mode === 'donut') ? 'line' : mode
@@ -276,22 +272,22 @@ export function Timeline({ d }: { d: Dashboard }) {
                 value={chart}
                 onChange={(e) => setMode(e.target.value)}
               >
-                <option value="line">Ruch w czasie</option>
+                <option value="line">Netto ≥100 m</option>
                 <option value="bars">Aktywność</option>
-                {!d.restricted && <option value="donut">Struktura ruchu</option>}
+                {!d.restricted && <option value="donut">Przemieszczenia</option>}
               </select>
             </div>
             {chart === 'line' && (
               <>
                 <span>
-                  <i className="bg-primary" /> {relative ? 'Udział w ruchu' : 'Obserwacja'}
+                  <i className="bg-primary" /> {relative ? '% sklasyfikowanych · wspólne godziny' : d.restricted ? 'Osoby' : 'Telefony'}
                 </span>
                 {!relative && (
                   <span>
                     <i className="bg-[#44cbb0]" /> Prognoza
                   </span>
                 )}
-                {d.comparison && (
+                {relative && d.comparison && (
                   <button className="text-violet-400" onClick={() => d.setComparison(null)}>
                     {label(d.comparison.filter)} ×
                   </button>
@@ -310,17 +306,17 @@ export function Timeline({ d }: { d: Dashboard }) {
                 return (
                   <button
                     key={n}
-                    aria-pressed={new Set(dates.slice(d.lo, d.hi + 1)).size === n}
+                    aria-pressed={dates[d.lo - 1] !== dates[d.lo] && dates[d.hi + 1] !== dates[d.hi] && new Set(dates.slice(d.lo, d.hi + 1)).size === n}
                     onClick={() => d.focus(d.filter, undefined, range)}
                   >
-                    {['Dzień', 'Tydzień', 'Miesiąc'][i]}
+                    {['Dzień', 'Tydzień', '30 dni'][i]}
                   </button>
                 )
               })}
             </div>
           </div>
           {chart === 'line' ? (
-            <Chart d={d} />
+            <Chart series={d.series} view={d.view} comparison={d.comparison} lo={d.lo} hi={d.hi} slot={d.slot} seek={d.seek} />
           ) : (
             <div className="dock-detail min-h-0 flex-1 overflow-auto">
               {chart === 'bars' ? <Rhythm d={d} /> : <Movement d={d} />}
@@ -351,7 +347,7 @@ export function Timeline({ d }: { d: Dashboard }) {
         </select>
         <div>
           <b>{time(d.now, true)}</b>
-          <p className="subtle text-[10px]">{date(d.now)} · NYC</p>
+          <p className="subtle text-[10px]">{date(d.now)} · {workspace.timezone}</p>
         </div>
         <input
           aria-label="Godzina"

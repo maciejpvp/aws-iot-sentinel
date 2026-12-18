@@ -54,19 +54,19 @@ function ReleaseDialog({ d }: { d: Dashboard }) {
           {date(day.as_of_ms)} · {time(day.as_of_ms)}
         </Stat>
         <p className="subtle">
-          Symulacja · jeden telefon na postać. Pole 250 × 250 m według ostatniego poprawnego pomiaru godziny.
+          Symulacja · osoba może mieć wiele telefonów. Pole {workspace.side} × {workspace.side} m według ostatniego poprawnego pomiaru godziny.
           Nazwy wskazują najbliższy punkt orientacyjny. Sąsiednie pola tworzą skupisko. Gęstość dotyczy
           zajętych pól.
         </p>
         <p className="subtle">
           Krzywe łączą rejony od początku do końca godziny. Jaśniejszy koniec wskazuje cel. Punkty puste
-          oznaczają interpolację do 45 s. Ruch od 100 m. Poniżej 30 min między skrajnymi próbkami klasyfikacja
+          oznaczają interpolację do 45 s. Przemieszczenie netto od 100 m. Poniżej 30 min między skrajnymi próbkami klasyfikacja
           jest niepełna.
         </p>
         <p className="subtle">
-          Prognoza ruchu to średnia dla tej godziny z poprzednich 28 dni (minimum 7). P10–P90 opisuje rozrzut
+          Prognoza liczby przemieszczeń ≥100 m to średnia dla tej godziny z poprzednich 28 dni (minimum 7). P10–P90 opisuje rozrzut
           historii. MAE i korelacja Pearsona z poprzednią dobą obejmują wybrany przedział. Sygnał wzrostu przy
-          empirycznym p ≤ 0,05, bez korekty wielokrotnych porównań.
+          randze ≤5%, bez korekty wielokrotnych porównań.
         </p>
         <label htmlFor="truth" className="block border-t pt-3">
           Opcjonalne porównanie z truth

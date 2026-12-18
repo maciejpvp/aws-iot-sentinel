@@ -13,12 +13,12 @@ import {
   Radio,
 } from 'lucide-react'
 import {
+  boundary,
   categories,
   number,
   pct,
   period,
   date,
-  time,
   phones,
   manifest,
   workspace,
@@ -63,8 +63,8 @@ export function Jump({ onClick, children }: { onClick: () => void; children: Rea
 export function Metrics({ d }: Props) {
   const { sampleNow: s, dist } = d
   const metrics = [
-    ['Obserwowane', s.Total, Users, 'var(--color-primary)', 'people', d.series.map((v) => v.Total)],
-    ['W ruchu', s.Moving, Activity, '#40cbb0', 'groups', d.series.map((v) => v.Moving)],
+    ['Telefony', s.Total, Users, 'var(--color-primary)', 'people', d.series.map((v) => v.Total)],
+    ['Netto ≥100 m', s.Moving, Activity, '#40cbb0', 'groups', d.series.map((v) => v.Moving)],
     [
       'Aktywne rejony',
       Object.keys(dist.Areas).length,
@@ -102,11 +102,11 @@ export function Metrics({ d }: Props) {
               {name}
             </span>
             <div className="between mt-2">
-              <strong>{s.Total < 0 ? '—' : value}</strong>
-              {i === 0 && phones.length > 0 ? (
+              <strong>{s.Total < 0 || (i === 1 && !s.Classified) ? '—' : number(value)}</strong>
+              {i === 0 && phones.length > 0 && !Object.values(d.filter).some(Boolean) ? (
                 <span className="text-sm subtle">/ {phones.length}</span>
               ) : (
-                <svg viewBox="0 0 100 30" className="w-[53%] h-8" preserveAspectRatio="none" aria-hidden>
+                <svg style={{ visibility: d.series.some((v) => v.Total < 0 || (i === 1 && !v.Classified)) ? 'hidden' : 'visible' }} viewBox="0 0 100 30" className="w-[53%] h-8" preserveAspectRatio="none" aria-hidden>
                   <defs>
                     <linearGradient id={'fill' + i} x2="0" y2="1">
                       <stop stopColor={color} stopOpacity=".35" />
@@ -141,7 +141,7 @@ export function Movement({ d }: Props) {
   const choose = (movement: string) =>
     d.focus({ ...d.filter, device: undefined, movement }, undefined, undefined, 'groups')
   return (
-    <Card title="Struktura ruchu" action={<span className="subtle">{time(s.HourMS)}</span>}>
+    <Card title="Przemieszczenie netto" action={<span className="subtle">{boundary(s.HourMS)}</span>}>
       <div className="distribution">
         <svg viewBox="0 0 110 110" aria-label="Udziały przemieszczeń">
           <circle cx="55" cy="55" r="44" stroke="var(--color-muted)" strokeWidth="13" fill="none" />
@@ -173,10 +173,10 @@ export function Movement({ d }: Props) {
             )
           })}
           <text x="55" y="55" textAnchor="middle" fill="currentColor" fontSize="19" fontWeight="600">
-            {s.Total > 0 ? number((s.Moving * 100) / s.Total) + '%' : '—'}
+            {pct(s.Classified ? s.Moving / s.Classified : null)}
           </text>
           <text x="55" y="69" textAnchor="middle" fill="var(--color-muted-foreground)" fontSize="9">
-            w ruchu
+            ≥100 m¹
           </text>
         </svg>
         <div className="flex-1">
@@ -194,6 +194,7 @@ export function Movement({ d }: Props) {
           ))}
         </div>
       </div>
+      <p className="subtle text-[11px]">¹ Wśród sklasyfikowanych. Pierścień obejmuje wszystkie telefony. Odległość między skrajnymi pomiarami GPS nie określa długości trasy ani czasu aktywności.</p>
     </Card>
   )
 }
@@ -217,9 +218,10 @@ export function Bars({ rows, select }: { rows: [string, number][]; select: (key:
 export function Regions({ d, all = false }: Props & { all?: boolean }) {
   return (
     <Card
-      title={d.restricted ? 'Osoby w rejonach' : 'Aktywność w rejonach'}
+      title={d.restricted ? 'Osoby · okres' : 'Telefony · godzina'}
       action={!all && <Jump onClick={() => d.navigate('places')}>Wszystkie</Jump>}
     >
+      <p className="subtle text-[11px]">Rejon przybliżony według najbliższego punktu odniesienia.</p>
       <Bars
         rows={ranked(d.restricted ? d.data.Regions : d.dist.Areas).slice(0, all ? undefined : 5)}
         select={(region) =>
@@ -233,7 +235,7 @@ export function Flows({ d, all = false }: Props & { all?: boolean }) {
   const routes = d.data.Routes
   return (
     <Card
-      title="Powtarzalne przepływy"
+      title="Przepływy · okres"
       action={!all && <Jump onClick={() => d.navigate('flows')}>Wszystkie</Jump>}
     >
       <div className="flows">
@@ -241,7 +243,7 @@ export function Flows({ d, all = false }: Props & { all?: boolean }) {
           <span>Początek</span>
           <span />
           <span>Cel</span>
-          <span>Dystans</span>
+          <span>Netto</span>
           <span>Przejścia</span>
         </div>
         {routes.slice(0, all ? undefined : 3).map((r) => (
@@ -278,31 +280,32 @@ export function Forecast({ d }: Props) {
   const { sampleNow: s, data } = d
   const spikes = d.series.filter((v) => v.P != null && v.P <= 0.05)
   return (
-    <Card title="Prognoza ruchu" action={<ChartColumn size={16} />}>
+    <Card title="Prognoza ≥100 m netto" action={<ChartColumn size={16} />}>
       <div className="space-y-3">
-        <Stat label="Prognoza / obserwacja">
-          {number(s.Forecast, 1)} / {s.Total < 0 ? '—' : s.Moving}
+        <Stat label={d.restricted ? "Prognoza / osoby" : "Prognoza / telefony"}>
+          {number(s.Forecast, 1)} / {s.Classified ? s.Moving : '—'}
         </Stat>
         <Stat label={'P10–P90 · ' + s.N + ' dni'}>
           {number(s.Low)} – {number(s.High)}
         </Stat>
         <Stat label={'MAE · ' + data.Cases + ' godzin'}>{number(data.MAE, 2)}</Stat>
-        <Stat label="Korelacja z wczoraj · r">{number(data.Correlation, 2)}</Stat>
+        <Stat label={'r z wczoraj · pary ' + data.Pairs}>{number(data.Correlation, 2)}</Stat>
         <h2 className="flex items-center gap-2">
           <TriangleAlert size={15} />
-          Nietypowe wzrosty
+          Górne 5% · ranga historyczna
         </h2>
+        <p className="subtle text-[11px]">Tylko godziny ze sklasyfikowanymi obserwacjami. Średnia i P10–P90 z tej godziny w poprzednich 28 dniach (min. 7). MAE i r dotyczą zakresu. Rangi są opisowe, bez korekty wielu porównań.</p>
         {spikes.map((v) => (
           <Row
             key={v.HourMS}
-            title={date(v.HourMS) + ' · ' + time(v.HourMS)}
-            value={'p = ' + number(v.P, 3)}
+            title={date(v.HourMS) + ' · ' + boundary(v.HourMS)}
+            value={pct(v.P)}
             onClick={() => d.seek(v.HourMS)}
           />
         ))}
         {!spikes.length && (
           <p className="subtle">
-            {d.series.some((v) => v.N >= 19) ? 'Brak sygnału przy p ≤ 0,05.' : 'Za krótka historia do oceny.'}
+            {d.series.some((v) => v.N >= 19) ? 'Brak rang ≤5%.' : 'Za krótka historia do oceny.'}
           </p>
         )}
       </div>
@@ -328,7 +331,7 @@ export function Locations({ d, all = false }: Props & { all?: boolean }) {
               </span>
             }
             value={number(count)}
-            onClick={() => d.focus({ place: id, cohort: d.filter.cohort }, undefined, undefined, 'links')}
+            onClick={() => d.focus({ ...d.filter, device: undefined, place: id }, undefined, undefined, 'links')}
           />
         ))}
       {!Object.keys(d.data.Visits).length && <p className="subtle">Brak postojów blisko punktów OSM.</p>}
@@ -430,10 +433,10 @@ export function ActivityView({ d }: Props) {
             · ≥ 5 min w promieniu 80 m. Bliskość nie potwierdza wizyty w budynku.
           </p>
         )}
-        <Stat label="Obserwowane telefony">{s.Total < 0 ? '—' : s.Total}</Stat>
-        <Stat label="Udział w ruchu">{s.Total > 0 ? pct(s.Moving / s.Total) : '—'}</Stat>
+        <Stat label={d.restricted ? "Właściciele w godzinie" : "Telefony w godzinie"}>{s.Total < 0 ? '—' : s.Total}</Stat>
+        <Stat label="≥100 m / sklasyfikowane">{pct(s.Classified ? s.Moving / s.Classified : null)}</Stat>
         <Stat label="Wczoraj o tej porze">{number(s.Previous)}</Stat>
-        <Stat label="Telefonogodziny">{number(d.data.Hours)}</Stat>
+        <Stat label={d.restricted ? "Osobogodziny · okres" : "Telefonogodziny · okres"}>{d.series.some((v) => v.Total >= 0) ? number(d.data.Hours) : '—'}</Stat>
         {manifest && !d.restricted && (
           <button className="action" onClick={() => d.navigate('people')}>
             <Users size={15} />

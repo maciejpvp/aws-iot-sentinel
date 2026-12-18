@@ -31,6 +31,7 @@ export type Analysis = {
   Series: {
     HourMS: number
     Total: number
+    Classified: number
     Moving: number
     Previous: number | null
     PreviousMoving: number | null
@@ -51,15 +52,16 @@ export type Analysis = {
   MAE: number | null
   Correlation: number | null
   Cases: number
+  Pairs: number
 }
 export const categories: Record<string, { label: string; color: string }> = {
   stationary: { label: 'Poniżej 100 m', color: '#688fff' },
-  local: { label: '100 m – 1 km', color: '#42cfb1' },
+  local: { label: '100 m – <1 km', color: '#42cfb1' },
   long: { label: 'Od 1 km', color: '#aa8bfa' },
-  partial: { label: 'Niepełne', color: '#f4b863' },
+  partial: { label: 'Odstęp <30 min', color: '#f4b863' },
 }
-export async function get<T>(path: string): Promise<T> {
-  const res = await fetch('/api/v1/' + path)
+export async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
+  const res = await fetch('/api/v1/' + path, { signal })
   if (!res.ok) throw Error('Release unavailable')
   return res.json()
 }
@@ -104,7 +106,7 @@ export const day = manifest?.days.at(-1)
 export const phones: Device[] = Object.values(workspace.devices).map((p) => ({ id: p.ID, owner: p.Owner }))
 export async function inspect(device: Device, [lo, hi]: [number, number]): Promise<Phone> {
   const result = await get<Pick<Phone, 'profile' | 'events' | 'points' | 'evidence'>>(
-    'devices/' + device.id + '?from=' + hours[lo] + '&until=' + (hours[hi] + hour),
+    'devices/' + encodeURIComponent(device.id) + '?from=' + hours[lo] + '&until=' + (hours[hi] + hour),
   )
   result.events.trips.sort((a, b) => a.start_ms - b.start_ms)
   return { ...device, ...result }
@@ -119,14 +121,22 @@ const dateFmt = (opts: Intl.DateTimeFormatOptions) =>
 const timeFmt = dateFmt({ hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })
 export const time = (t: number, seconds = false) => timeFmt.format(t).slice(0, seconds ? 8 : 5)
 export const date = dateFmt({ day: 'numeric', month: 'short', year: 'numeric' }).format
-export const period = (slot: number) => time(hours[slot]) + ' – ' + time(hours[slot] + hour)
+const localOffset = dateFmt({ timeZoneName: 'shortOffset' })
+function formatBoundary(t: number) {
+  const clock = time(t)
+  if (clock !== time(t - hour) && clock !== time(t + hour)) return clock
+  return clock + ' ' + localOffset.formatToParts(t).find((p) => p.type === 'timeZoneName')?.value
+}
+const boundaries = [...hours, end].map(formatBoundary)
+export const boundary = (t: number) => boundaries[(t - start) / hour]
+export const period = (slot: number) => boundary(hours[slot]) + ' – ' + boundary(hours[slot] + hour)
 export const placeName = (p: Profile, id: string) =>
   !id
     ? 'otwarta wizyta'
     : id === p.home?.place_id && p.home.status === 'stable'
-      ? 'Dom'
+      ? 'Dom?'
       : id === p.work?.place_id && p.work.status === 'stable'
-        ? 'Praca'
+        ? 'Praca?'
         : id
 export function placeLabel(profile: Profile, id: string) {
   const name = placeName(profile, id)

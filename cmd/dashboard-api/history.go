@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"slices"
 	"time"
@@ -81,6 +82,9 @@ func deviceHistory(files map[string]json.RawMessage, ref phoneRef, from, until i
 	for _, p := range pairs {
 		together = append(together, p)
 	}
+	slices.SortFunc(together, func(a, b *pair) int {
+		return cmp.Or(cmp.Compare(b.Together, a.Together), cmp.Compare(a.A, b.A), cmp.Compare(a.B, b.B))
+	})
 	active := map[string]bool{}
 	totals := map[string]*v1.Place{}
 	last := map[string]int32{}

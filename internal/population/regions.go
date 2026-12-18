@@ -1,6 +1,11 @@
 package population
 
-import "math"
+import (
+	"math"
+
+	"github.com/maciejpvp/aws-iot-sentinel/configs"
+	"github.com/maciejpvp/aws-iot-sentinel/internal/telemetry"
+)
 
 var Regions = []Region{
 	{"Chelsea", -74.0013, 40.7461},
@@ -29,13 +34,21 @@ var Regions = []Region{
 	{"Columbus Circle", -73.982, 40.7681},
 }
 
+var centers = func() []struct{ x, y float64 } {
+	points := make([]struct{ x, y float64 }, len(Regions))
+	for i, r := range Regions {
+		points[i].x, points[i].y = telemetry.Project(r.Lat, r.Lon, configs.Baseline())
+	}
+	return points
+}()
+
 func (l Location) Region() string {
 	best := math.Inf(1)
 	name := ""
-	for _, r := range Regions {
-		d := math.Hypot((float64(l.X)+.5)*Side-(r.Lon+73.99)*84460, (float64(l.Y)+.5)*Side-(r.Lat-40.75)*111050)
+	for i, r := range centers {
+		d := math.Hypot((float64(l.X)+.5)*Side-r.x, (float64(l.Y)+.5)*Side-r.y)
 		if d < best {
-			best, name = d, r.Name
+			best, name = d, Regions[i].Name
 		}
 	}
 	return name

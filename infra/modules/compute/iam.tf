@@ -52,7 +52,7 @@ resource "aws_iam_role_policy" "task" {
       {
         Effect   = "Allow"
         Action   = ["s3:GetObject"]
-        Resource = ["${local.data}/raw/positions/v1/*", "${local.data}/control/*"]
+        Resource = ["${local.data}/raw/positions/v1/*", "${local.data}/raw/entities/v1/devices.json", "${local.data}/control/*"]
       },
       {
         Effect   = "Allow"

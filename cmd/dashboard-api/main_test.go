@@ -54,7 +54,11 @@ func TestWorkspacePrivacy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for path, status := range map[string]int{"tracks/3600000": 404, "population?cohort=young": 400, "population?place=node/1": 400, "devices/p017": 404, "releases/active": 404, "population?cell=bad": 400, "population?movement=long": 200, "population": 200, "workspace": 200} {
+	for path, status := range map[string]int{
+		"population?device=p017": 400, "population?movement=local&movement=long": 400,
+		"population?from=3600001&until=7200000": 400, "population?from=3600000&until=7200000&cohort=young": 400,
+		"population?device=%ZZ": 400, "population?cell=0:0&movement=long": 200,
+		"tracks/3600000": 404, "population?cohort=young": 400, "population?place=node/1": 400, "devices/p017": 404, "releases/active": 404, "population?cell=bad": 400, "population?movement=long": 200, "population": 200, "workspace": 200} {
 		w := httptest.NewRecorder()
 		api.ServeHTTP(w, httptest.NewRequest("GET", "/api/v1/"+path, nil))
 		if w.Code != status || strings.Contains(w.Body.String(), "private") {
@@ -77,6 +81,9 @@ func TestAggregateAccess(t *testing.T) {
 			req.SetBasicAuth("sentinel", pass)
 		}
 		protected(http.NotFoundHandler(), "test-only").ServeHTTP(w, req)
+		if w.Header().Get("Cache-Control") != "no-store" {
+			t.Fatal("cacheable response")
+		}
 		if pass == "test-only" && w.Code != 404 || pass != "test-only" && w.Code != 401 {
 			t.Fatal(w.Code)
 		}

@@ -14,7 +14,7 @@ Nowe pole opcjonalne wymaga testu odczytu starszego zestawu i aktualizacji konsu
 
 ## Granice wejścia v1
 
-- Dla współczesnych danych syntetycznych `measured_ms` i `available_ms` mają 13 cyfr. Ten warunek wykrywa omyłkowe użycie sekund i mikrosekund. Zakres konkretnego przebiegu należy do konfiguracji zadania.
+- Dla współczesnych danych syntetycznych `measured_ms` i `available_ms` mają 13 cyfr. Ten warunek wykrywa omyłkowe użycie sekund i mikrosekund. Clean odrzuca pomiar późniejszy niż dostępność jego obiektu. Zakres konkretnego przebiegu należy do konfiguracji zadania.
 - Obiekt Raw musi zawierać co najmniej jeden rekord. Każdy kończy się pojedynczym LF. Limit 128 KiB na wiersz bez LF ogranicza pamięć czytnika przy uszkodzonym pliku.
 - [Manifest](../testdata/control/r01/input.json) ma źródło `fixture` lub `mqtt`, strefę czasową oraz niepustą listę obiektów. Każdy klucz jest unikalny, względny i zgodny z `raw/positions/v1/ingest_date=YYYY-MM-DD/…`. W v1 wybieramy SHA-256 bajtów obiektu łącznie z końcowym LF. Opcjonalne `expected` podaje dodatnią liczbę unikalnych pomiarów dla każdego wymienionego telefonu.
 

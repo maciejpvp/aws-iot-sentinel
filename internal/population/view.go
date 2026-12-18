@@ -154,11 +154,11 @@ type Filter struct {
 	From, Until              int64
 }
 type Sample struct {
-	HourMS                   int64
-	Total, Moving            int
-	Previous, PreviousMoving *int
-	Forecast, Low, High, P   *float64
-	N                        int
+	HourMS                    int64
+	Total, Classified, Moving int
+	Previous, PreviousMoving  *int
+	Forecast, Low, High, P    *float64
+	N                         int
 }
 type Analysis struct {
 	Related, Regions map[string]int
@@ -170,36 +170,67 @@ type Analysis struct {
 	Series           []Sample
 	Distribution     []Distribution
 	MAE, Correlation *float64
-	Cases            int
+	Cases, Pairs     int
 }
+
+// Match wall-clock hours in the release zone. During a fold only matching offsets qualify.
+func historicalHour(t time.Time, days int) int64 {
+	prev := t.AddDate(0, 0, -days)
+	if prev.Hour() != t.Hour() {
+		return 0
+	}
+	_, offset := t.Zone()
+	_, prior := prev.Zone()
+	if offset == prior {
+		return prev.UnixMilli()
+	}
+	alternate := prev.Add(time.Duration(prior-offset) * time.Second)
+	if alternate.Hour() == prev.Hour() {
+		return alternate.UnixMilli()
+	}
+	repeated := func(h time.Time) bool {
+		return h.Add(time.Hour).Hour() == h.Hour() || h.Add(-time.Hour).Hour() == h.Hour()
+	}
+	if repeated(t) || repeated(prev) {
+		return 0
+	}
+	return prev.UnixMilli()
+}
+
+func small(n int) bool { return n > 0 && n < Minimum }
 
 func (v View) Analyze(f Filter, zone *time.Location) Analysis {
 	a := Analysis{Visits: map[string]int{}}
 	members := map[string]int{}
-	seen := map[int64]map[string]bool{}
+	seen := map[int64]map[string]int{}
 	byRegion := map[string]map[string]bool{}
 	routes := map[Flow]int{}
 	hourly := map[int64]map[Flow]int{}
 	private := f.Cohort.MinAge > 0
-	rows := map[int64][]PopulationGroup{}
+	rows := map[int64][]*PopulationGroup{}
+	filterMembers := private || f.Device != "" || f.Place != "" || f.Origin != ""
+	hours := int((v.End - v.Start) / Hour)
+	a.Series = make([]Sample, 0, hours)
+	a.Distribution = make([]Distribution, 0, hours)
 	cells := map[Location]bool{}
 	for _, cell := range f.Cells {
 		cells[cell] = true
 	}
 	regions := map[Location]string{}
 	bins := map[int64]*Sample{}
-	for _, g := range v.Groups {
+	for i := range v.Groups {
+		g := &v.Groups[i]
 		h := g.HourMS
 		if bins[h] == nil {
 			bins[h] = &Sample{HourMS: h}
 		}
-		if f.Region != "" {
-			if regions[g.Location] == "" {
-				regions[g.Location] = g.Location.Region()
-			}
-			if regions[g.Location] != f.Region {
-				continue
-			}
+		area := regions[g.Location]
+		if area == "" {
+			area = g.Location.Region()
+			regions[g.Location] = area
+		}
+		if f.Region != "" && area != f.Region {
+			continue
 		}
 		if f.Movement != "" && f.Movement != g.Movement || len(cells) > 0 && !cells[g.Location] {
 			continue
@@ -208,10 +239,19 @@ func (v View) Analyze(f Filter, zone *time.Location) Analysis {
 		if f.Cohort.Moving && !moving {
 			continue
 		}
-		if len(g.Members) > 0 && v.Index != nil {
+		score := h >= f.From && (f.Until == 0 || h < f.Until)
+		s := bins[h]
+		if filterMembers && (len(g.Members) == 0 || v.Index == nil) {
+			continue
+		}
+		if v.Index != nil && (score || filterMembers) {
 			ids := g.Members
-			g.Members = nil
-			g.Count = 0
+			if filterMembers && !private {
+				if f.Device != "" && !slices.Contains(ids, f.Device) {
+					continue
+				}
+				g = &PopulationGroup{Key: g.Key}
+			}
 			for _, id := range ids {
 				c := v.Index[h][id]
 				if f.Device != "" && f.Device != id || f.Place != "" && c.Place != f.Place || f.Origin != "" && c.Origin != f.Origin {
@@ -221,57 +261,79 @@ func (v View) Analyze(f Filter, zone *time.Location) Analysis {
 				if owner == "" {
 					owner = id
 				}
-				if private {
-					age := f.Ages[id]
-					if age < f.Cohort.MinAge || age > f.Cohort.MaxAge || seen[h][owner] {
-						continue
-					}
-					if seen[h] == nil {
-						seen[h] = map[string]bool{}
-					}
-					seen[h][owner] = true
-				} else {
-					g.Members = append(g.Members, id)
-					if h >= f.From && (f.Until == 0 || h < f.Until) {
-						if c.Place != "" {
-							a.Visits[c.Place]++
-						}
-						if moving && c.Origin != "" && c.Origin != g.Location.Region() {
-							flow := Flow{From: c.Origin, To: g.Location.Region(), Movement: g.Movement}
-							if hourly[h] == nil {
-								hourly[h] = map[Flow]int{}
-							}
-							hourly[h][flow]++
-							routes[flow]++
-						}
-					}
+				age := f.Ages[id]
+				if private && (age < f.Cohort.MinAge || age > f.Cohort.MaxAge) {
+					continue
 				}
-				if h >= f.From && (f.Until == 0 || h < f.Until) {
-					members[owner] = f.Ages[id]
-					area := g.Location.Region()
+				if score {
+					members[owner] = age
 					if byRegion[area] == nil {
 						byRegion[area] = map[string]bool{}
 					}
 					byRegion[area][owner] = true
 				}
-				g.Count++
-			}
-			if g.Count == 0 {
-				continue
+				if private {
+					// Count an owner once, upgrading partial → classified → displaced in any order.
+					if seen[h] == nil {
+						seen[h] = map[string]int{}
+					}
+					old := seen[h][owner]
+					if old == 0 {
+						s.Total++
+						seen[h][owner] = 1
+					}
+					if old < 2 && g.Movement != "partial" {
+						s.Classified++
+						seen[h][owner] = 2
+					}
+					if old < 3 && moving {
+						s.Moving++
+						seen[h][owner] = 3
+					}
+					continue
+				}
+				if filterMembers {
+					g.Members = append(g.Members, id)
+					g.Count++
+					if ps := v.Tracks[h][id]; len(ps) > 1 {
+						last := ps[len(ps)-1]
+						g.DX += math.Round(float64(last[1]-ps[0][1]) / 10)
+						g.DY += math.Round(float64(last[2]-ps[0][2]) / 10)
+					}
+				}
+				if score {
+					if c.Place != "" {
+						a.Visits[c.Place]++
+					}
+					if moving && c.Origin != "" && c.Origin != area {
+						flow := Flow{From: c.Origin, To: area, Movement: g.Movement}
+						if hourly[h] == nil {
+							hourly[h] = map[Flow]int{}
+						}
+						hourly[h][flow]++
+						routes[flow]++
+					}
+				}
 			}
 		}
-		bins[h].Total += g.Count
+		if private || g.Count == 0 {
+			continue
+		}
+		s.Total += g.Count
+		if g.Movement != "partial" {
+			s.Classified += g.Count
+		}
 		if moving {
-			bins[h].Moving += g.Count
+			s.Moving += g.Count
 		}
-		if !private && h >= v.Start && h < v.End {
+		if h >= v.Start && h < v.End {
 			rows[h] = append(rows[h], g)
 		}
 	}
 	a.Related = map[string]int{}
 	a.Regions = map[string]int{}
 	for name, ids := range byRegion {
-		if len(ids) >= Minimum {
+		if len(ids) >= Minimum && !small(len(members)-len(ids)) {
 			a.Regions[name] = len(ids)
 		}
 	}
@@ -285,14 +347,14 @@ func (v View) Analyze(f Filter, zone *time.Location) Analysis {
 				n++
 			}
 		}
-		if n >= Minimum {
+		if n >= Minimum && !small(len(members)-n) {
 			a.Related[name] = n
 		}
 	}
 	a.Routes = flows(routes)
 	if private {
 		for h, s := range bins {
-			if s.Total < Minimum || s.Moving > 0 && s.Moving < Minimum || s.Total > s.Moving && s.Total-s.Moving < Minimum {
+			if s.Total < Minimum || small(s.Moving) || small(s.Classified-s.Moving) || small(s.Total-s.Classified) {
 				delete(bins, h)
 			}
 		}
@@ -300,25 +362,29 @@ func (v View) Analyze(f Filter, zone *time.Location) Analysis {
 	var absErr, x, y, xx, yy, xy, n float64
 	for h := v.Start; h < v.End; h += Hour {
 		score := h >= f.From && (f.Until == 0 || h < f.Until)
-		d := distribution(rows[h], score)
+		d := distribution(rows[h], score, regions)
 		d.Flows = flows(hourly[h])
 		a.Distribution = append(a.Distribution, d)
 		s := bins[h]
-		if s == nil {
+		if s == nil || f.Device != "" && s.Total == 0 {
 			a.Series = append(a.Series, Sample{HourMS: h, Total: -1})
 			continue
 		}
 		t := time.UnixMilli(h).In(zone)
-		var history []int
+		history := make([]int, 0, 28)
 		var sum, upper float64
 		for d := 1; d <= 28; d++ {
-			prev := t.AddDate(0, 0, -d)
-			r := bins[prev.UnixMilli()]
-			if r == nil || prev.Hour() != t.Hour() {
+			r := bins[historicalHour(t, d)]
+			if r == nil || f.Device != "" && r.Total == 0 {
 				continue
 			}
 			if d == 1 {
 				s.Previous = &r.Total
+			}
+			if r.Classified == 0 {
+				continue
+			}
+			if d == 1 {
 				s.PreviousMoving = &r.Moving
 			}
 			history = append(history, r.Moving)
@@ -330,11 +396,15 @@ func (v View) Analyze(f Filter, zone *time.Location) Analysis {
 		if score {
 			a.Hours += s.Total
 		}
+		if s.Classified == 0 {
+			a.Series = append(a.Series, *s)
+			continue
+		}
 		s.N = len(history)
 		if s.N >= 7 {
 			slices.Sort(history)
 			mean := sum / float64(s.N)
-			low, high := float64(history[s.N/10]), float64(history[(9*s.N-1)/10])
+			low, high := float64(history[(s.N-1)/10]), float64(history[(9*s.N-1)/10])
 			p := (upper + 1) / float64(s.N+1)
 			s.Forecast = &mean
 			s.Low = &low
@@ -348,11 +418,12 @@ func (v View) Analyze(f Filter, zone *time.Location) Analysis {
 		if score && s.PreviousMoving != nil {
 			u, w := float64(s.Moving), float64(*s.PreviousMoving)
 			n++
-			x += u
-			y += w
-			xx += u * u
-			yy += w * w
-			xy += u * w
+			dx, dy := u-x, w-y
+			x += dx / n
+			y += dy / n
+			xx += dx * (u - x)
+			yy += dy * (w - y)
+			xy += dx * (w - y)
 		}
 		a.Series = append(a.Series, *s)
 	}
@@ -360,8 +431,9 @@ func (v View) Analyze(f Filter, zone *time.Location) Analysis {
 		m := absErr / float64(a.Cases)
 		a.MAE = &m
 	}
-	if den := math.Sqrt((n*xx - x*x) * (n*yy - y*y)); den > 0 && n >= 3 {
-		r := (n*xy - x*y) / den
+	a.Pairs = int(n)
+	if den := math.Sqrt(xx * yy); den > 0 && n >= 3 {
+		r := max(-1., min(1., xy/den))
 		a.Correlation = &r
 	}
 	return a

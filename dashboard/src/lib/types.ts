@@ -10,6 +10,7 @@ export type PhoneRef = {
 export type Manifest = {
   run_id: string
   release_id: string
+  input_sha256?: string
   timezone: string
   rules_version: string
   clean_rows: number

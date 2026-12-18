@@ -142,7 +142,7 @@ export function DeviceView({ d }: { d: Dashboard }) {
         )}
       </section>
       <section className="section">
-        <h2>Obserwacje · wybrana godzina</h2>
+        <h2>Pomiary dostępne do końca godziny</h2>
         <div className="relative h-7 bg-muted">
           {d.tracks[id]
             ?.filter((p) => p[0] < d.sampleNow.HourMS + 3600000)
@@ -178,7 +178,7 @@ export function DeviceView({ d }: { d: Dashboard }) {
       )}
       <section className="section">
         <h2 className="between font-semibold">
-          Hipotezy miejsc · całe wydanie <span className="subtle">Ocena 0–1</span>
+          Hipotezy z wydania · miejsca w okresie <span className="subtle">Punkty 0–1</span>
         </h2>
         {(['home', 'work'] as const).map((key) => {
           const c = p[key],
@@ -244,10 +244,10 @@ export function DeviceView({ d }: { d: Dashboard }) {
         )}
       </section>
       <section className="section">
-        <h2 className="font-semibold">Przejazdy i dowody · {trips.length}</h2>
+        <h2 className="font-semibold">Całe przejazdy przecinające okres · {trips.length}</h2>
         <p className="subtle">
           {date(from)} {time(from)} – {date(until - 1)} {time(until - 1)} · {number(d.phone!.points.length)}{' '}
-          próbek GPS
+          próbek GPS · długość z odcinków GPS, bez łączenia luk ponad 180 s
         </p>
         {trips.map((t) => {
           const item = d.phone!.evidence.find((v) => v.source_id === t.from_visit_id)
@@ -258,7 +258,7 @@ export function DeviceView({ d }: { d: Dashboard }) {
                 source_id: t.from_visit_id,
                 end_ms: t.start_ms,
                 review_start_ms: t.start_ms,
-                review_end_ms: t.end_ms + 1,
+                review_end_ms: t.end_ms,
               },
               d.phone!.points,
             )

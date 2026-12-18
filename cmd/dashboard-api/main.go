@@ -55,6 +55,7 @@ func routes(load func(context.Context) (map[string]json.RawMessage, error)) http
 
 func protected(api http.Handler, password string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
 		user, pass, ok := r.BasicAuth()
 		if !ok || password == "" || user != "sentinel" || subtle.ConstantTimeCompare([]byte(password), []byte(pass)) != 1 {
 			w.Header().Set("WWW-Authenticate", `Basic realm="Sentinel"`)

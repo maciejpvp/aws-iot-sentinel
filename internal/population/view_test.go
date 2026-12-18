@@ -115,3 +115,155 @@ func TestCohortAndProximity(t *testing.T) {
 		t.Fatal("gap counted as dwell")
 	}
 }
+
+func BenchmarkAnalyzeWeek(b *testing.B) {
+	const start = 10000 * Hour
+	v := View{Start: start, End: start + 35*24*Hour, Index: ContextIndex{}}
+	for h := start; h < v.End; h += Hour {
+		v.Index[h] = map[string]Context{}
+		for i := 0; i < 100; i++ {
+			id := fmt.Sprint(i)
+			v.Index[h][id] = Context{Origin: "Chelsea"}
+			v.Groups = append(v.Groups, PopulationGroup{Key: Key{HourMS: h, Location: Location{i % 10, i / 10}, Movement: "local"}, Count: 1, Members: []string{id}})
+		}
+	}
+	f := Filter{From: v.End - 7*24*Hour, Until: v.End}
+	b.ReportAllocs()
+	for b.Loop() {
+		if a := v.Analyze(f, time.UTC); a.Hours != 16800 || a.Cases != 168 {
+			b.Fatal("wrong weekly totals")
+		}
+	}
+}
+
+func TestEndpointDisplacementAndCoverage(t *testing.T) {
+	const h = 1000 * Hour
+	b := Builder{Synthetic: true, View: View{Start: h, End: h + 2*Hour, Index: ContextIndex{}}}
+	for _, row := range []struct {
+		id string
+		ms int64
+		x  float64
+	}{
+		{"loop", 0, 0}, {"loop", Hour / 4, 2000}, {"loop", Hour / 2, 0},
+		{"short", 0, 0}, {"short", Hour/2 - 1, 2000},
+		{"a", 0, -100}, {"a", Hour / 2, 0}, {"b", 0, -200}, {"b", Hour / 2, 0},
+		{"other", Hour, 0}, {"other", Hour + Hour/2, 1000},
+	} {
+		b.Observe(v1.CleanPosition{PhoneID: row.id, MeasuredMS: h + row.ms, AvailableMS: h + row.ms, XM: row.x})
+	}
+	v := b.Finish()
+	v.Enrich(nil)
+	a := v.Analyze(Filter{}, time.UTC)
+	s := a.Series[0]
+	if s.Total != 4 || s.Classified != 3 || s.Moving != 2 || a.Distribution[0].Counts["stationary"] != 1 || a.Distribution[1].Counts["long"] != 1 {
+		t.Fatal(a)
+	}
+	one := v.Analyze(Filter{Device: "a"}, time.UTC)
+	if one.Distribution[0].Clusters[0].DX != 100 || one.Series[1].Total != -1 || one.Hours != 1 {
+		t.Fatal(one)
+	}
+	if v.Analyze(Filter{}, time.UTC).Series[0] != s {
+		t.Fatal("filter mutated shared state")
+	}
+}
+
+func TestOwnerOrderAndSuppression(t *testing.T) {
+	const h = 1000 * Hour
+	v := View{Start: h, End: h + Hour, Index: ContextIndex{h: {}}}
+	f := Filter{Cohort: Cohorts["young"], Ages: map[string]int{}, Owners: map[string]string{}}
+	for i, kind := range []string{"stationary", "local"} {
+		g := PopulationGroup{Key: Key{HourMS: h, Movement: kind, Location: Location{X: i * 10}}, Count: Minimum}
+		for j := range Minimum {
+			id := fmt.Sprint(i, "-", j)
+			g.Members = append(g.Members, id)
+			f.Ages[id] = 36
+			f.Owners[id] = fmt.Sprint(j)
+		}
+		v.Groups = append(v.Groups, g)
+	}
+	for range 2 {
+		s := v.Analyze(f, time.UTC).Series[0]
+		if s.Total != Minimum || s.Moving != Minimum || s.Classified != Minimum {
+			t.Fatal(s)
+		}
+		v.Groups[0], v.Groups[1] = v.Groups[1], v.Groups[0]
+	}
+	f.Ages["extra"] = 32
+	v.Groups = append(v.Groups, PopulationGroup{Key: Key{HourMS: h, Movement: "partial"}, Count: 1, Members: []string{"extra"}})
+	if a := v.Analyze(f, time.UTC); a.Series[0].Total != -1 || a.Hours != 0 || a.Cases != 0 {
+		t.Fatal("small residual category visible")
+	}
+}
+
+func TestNearestRankAndMissingHistory(t *testing.T) {
+	const h = 1000 * Hour
+	v := View{Start: h, End: h + Hour}
+	for d := 0; d <= 11; d++ {
+		kind := "local"
+		if d == 11 {
+			kind = "partial"
+		}
+		v.Groups = append(v.Groups, PopulationGroup{Key: Key{HourMS: h - int64(d)*24*Hour, Movement: kind}, Count: max(1, d)})
+	}
+	a := v.Analyze(Filter{}, time.UTC)
+	s := a.Series[0]
+	if s.N != 10 || *s.Low != 1 || *s.High != 9 || *s.Forecast != 5.5 || *a.MAE != 4.5 || *s.P != 1 {
+		t.Fatal(a)
+	}
+	v.Groups[0].Movement = "partial"
+	if a := v.Analyze(Filter{}, time.UTC); a.Cases != 0 || a.MAE != nil || a.Series[0].P != nil {
+		t.Fatal("partial hour scored")
+	}
+}
+
+func TestLocalHourAcrossClockChanges(t *testing.T) {
+	zone, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		target, prior string
+		match         bool
+	}{
+		{"2026-03-09T02:00:00-04:00", "2026-03-08T01:00:00-05:00", false},
+		{"2026-11-01T01:00:00-05:00", "2026-10-31T01:00:00-04:00", false},
+		{"2026-11-01T01:00:00-04:00", "2026-10-31T01:00:00-04:00", true},
+		{"2026-11-02T01:00:00-05:00", "2026-11-01T01:00:00-05:00", true},
+	} {
+		h, _ := time.Parse(time.RFC3339, tc.target)
+		p, _ := time.Parse(time.RFC3339, tc.prior)
+		v := View{Start: h.UnixMilli(), End: h.UnixMilli() + Hour}
+		for _, ts := range []time.Time{h, p} {
+			v.Groups = append(v.Groups, PopulationGroup{Key: Key{HourMS: ts.UnixMilli(), Movement: "long"}, Count: 10})
+		}
+		if s := v.Analyze(Filter{}, zone).Series[0]; (s.PreviousMoving != nil) != tc.match {
+			t.Fatal(tc, s)
+		}
+	}
+}
+
+func FuzzDistributionConservesCounts(f *testing.F) {
+	f.Add([]byte{0, 0, 1, 1, 255, 255, 0, 0})
+	f.Add([]byte{128, 127, 5, 6})
+	f.Fuzz(func(t *testing.T, data []byte) {
+		v := View{Start: Hour, End: 2 * Hour}
+		for i := 1; i < len(data) && i < 256; i += 2 {
+			cell := Location{int(int8(data[i-1])), int(int8(data[i]))}
+			v.Groups = append(v.Groups, PopulationGroup{Key: Key{HourMS: Hour, Location: cell, Movement: "local"}, Count: 1})
+		}
+		a := v.Analyze(Filter{}, time.UTC)
+		d := a.Distribution[0]
+		for _, clusters := range [][]Cluster{d.Cells, d.Clusters} {
+			total := 0
+			for _, c := range clusters {
+				total += c.Total
+				if c.Density != float64(c.Total)*16/float64(len(c.Cells)) {
+					t.Fatal("incorrect occupied area")
+				}
+			}
+			if total != len(v.Groups) || total != a.Hours || total != a.Series[0].Classified || total != d.Counts["local"] {
+				t.Fatal("lost or duplicated observations")
+			}
+		}
+	})
+}

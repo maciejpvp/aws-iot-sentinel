@@ -15,11 +15,12 @@ import {
   placeName,
   placeLabel,
   coords,
+  meters,
   hours,
   places,
 } from '../lib/release'
 import { center } from '../lib/map'
-import { activityByHour, sharedMovement } from '../lib/windows'
+import { compareHours, activityByHour, sharedMovement } from '../lib/windows'
 import { Row, Stat } from '../components/Details'
 import { label } from '../components/Relations'
 import { Card, Jump, Regions, Locations, Metrics, Movement, Forecast, Ages, Flows } from './ActivityView'
@@ -58,7 +59,7 @@ function People({ d }: Props) {
           key={id}
           title={o.firstName + ' ' + o.lastName}
           sub={id + ' · ' + o.age + ' lat · ' + o.nationality}
-          value={current ? categories[d.dist.Movement[id]].label : ids.get(id) + ' h'}
+          value={current ? categories[d.dist.Movement[id]].label : ids.get(id) + ' godz. z GPS'}
           onClick={() => d.selectPhone(members[i])}
         />
       ))}
@@ -73,7 +74,7 @@ export function Rhythm({ d }: Props) {
   const bins = activityByHour(d.series, (t) => +time(t).slice(0, 2))
   const weekdays = ['pon.', 'wt.', 'śr.', 'czw.', 'pt.', 'sob.', 'niedz.']
   return (
-    <Card title="Rytm aktywności" action={<span className="subtle">Udział w ruchu</span>}>
+    <Card title="Rytm aktywności" action={<span className="subtle">≥100 m / sklasyfikowane</span>}>
       <div className="flex items-end gap-1 h-24">
         {bins.map(({ moving, total, times }, i) => {
           const title = i + ':00 · ' + pct(total ? moving / total : null)
@@ -88,7 +89,7 @@ export function Rhythm({ d }: Props) {
             >
               <span
                 className="bg-primary w-full rounded-t-sm"
-                style={{ height: total ? Math.max(3, (80 * moving) / total) + '%' : 0 }}
+                style={{ height: total ? (80 * moving) / total + '%' : 0 }}
               />
               <span className="text-[10px] subtle h-5">{i % 3 === 0 ? i + 'h' : ''}</span>
             </button>
@@ -97,8 +98,8 @@ export function Rhythm({ d }: Props) {
       </div>
       <div className="grid grid-cols-7 gap-1 mt-4">
         {weekdays.map((name) => {
-          const rows = d.series.filter((v, i) => v.Total > 0 && weekday[d.lo + i] === name)
-          const ratio = rows.reduce((s, v) => s + v.Moving, 0) / rows.reduce((s, v) => s + v.Total, 0)
+          const rows = d.series.filter((v, i) => v.Classified > 0 && weekday[d.lo + i] === name)
+          const ratio = rows.reduce((s, v) => s + v.Moving, 0) / rows.reduce((s, v) => s + v.Classified, 0)
           return (
             <button
               key={name}
@@ -161,9 +162,9 @@ function Similar({ d }: Props) {
     [d.lo, d.hi, d.phone],
   )
   return (
-    <Card title="Podobny rytm ruchu">
+    <Card title="Zgodność klas telefonów">
       <p className="subtle">
-        Godziny w tej samej klasie przemieszczenia, w tym postoje. Nie oznacza wspólnej trasy.
+        Godziny w tej samej klasie przemieszczenia, bez niepełnych godzin. Nie oznacza wspólnej trasy.
       </p>
       {matches.slice(0, 6).map(([id, count]) => {
         const other = phones.find((p) => p.id === id)!
@@ -184,6 +185,7 @@ function Similar({ d }: Props) {
 function Compare({ d }: Props) {
   const p = d.phone
   const other = d.comparison
+  const totals = other && compareHours(d.series, other.data.Series.slice(d.lo, d.hi + 1))
   return (
     <Card
       title="Porównanie grup"
@@ -194,19 +196,18 @@ function Compare({ d }: Props) {
         </button>
       }
     >
-      {other && (
+      {other && totals && (
         <div className="mb-3 space-y-2">
-          {[d, other].map(({ data, filter }, i) => {
-            const rows = data.Series.slice(d.lo, d.hi + 1).filter((v) => v.Total > 0)
-            const total = rows.reduce((s, v) => s + v.Total, 0)
-            const moving = rows.reduce((s, v) => s + v.Moving, 0)
+          {[d, other].map(({ filter }, i) => {
+            const { total, moving } = totals[i]
+            const unit = cohorts[filter.cohort ?? '']?.MinAge ? 'osobogodz.' : 'telefonogodz.'
             return (
               <Stat key={i} label={(i ? 'Przypięta · ' : '') + label(filter)}>
-                {moving} / {total} h · {pct(total ? moving / total : null)}
+                {total ? number(moving) + ' / ' + number(total) + ' ' + unit + ' · ' + pct(moving / total) : '—'}
               </Stat>
             )
           })}
-          <p className="subtle">Telefonogodziny w ruchu / obserwowane · dostępne godziny każdej grupy</p>
+          <p className="subtle">≥100 m / sklasyfikowane · tylko wspólne godziny z danymi</p>
         </div>
       )}
       <p className="subtle">
@@ -305,7 +306,7 @@ function Profile({ d }: Props) {
         <Similar d={d} />
         <Related d={d} />
       </div>
-      <Card title={'Historia przejazdów · ' + p.events.trips.length}>
+      <Card title={'Całe przejazdy przecinające okres · ' + p.events.trips.length}>
         {p.events.trips.map((t) => (
           <Row
             key={t.from_visit_id}
@@ -326,7 +327,7 @@ function Clusters({ d }: Props) {
         <Row
           key={c.Cells.join()}
           title={'Skupisko ' + (i + 1)}
-          sub={c.Cells.length + ' pól · ' + number(c.Density, 1) + ' / km²'}
+          sub={c.Cells.length + ' pól · ' + number(c.Density, 1) + ' tel./km² zajętych pól'}
           value={c.Total + ' tel.'}
           onClick={() => d.focus({ ...d.filter, device: undefined, cells: c.Cells }, c, undefined, 'map')}
         />
@@ -348,7 +349,7 @@ export function Explore({ d }: Props) {
     return (
       <>
         <p className="card">
-          Dane zbiorcze · min. {workspace.minimum} osób w każdej niepustej klasie ruchu. Mniejsze wyniki i
+          Dane zbiorcze · min. {workspace.minimum} osób w każdej niepustej kategorii (≥100 m, &lt;100 m lub niepełne). Mniejsze wyniki i
           dane indywidualne są ukryte.{' '}
           <button className="text-primary" onClick={() => d.focus({ ...d.filter, cohort: undefined })}>
             Usuń filtr wieku
@@ -384,6 +385,11 @@ export function Explore({ d }: Props) {
     )
   if (v === 'links') {
     const place = d.filter.place && places[d.filter.place]
+    const [x, y] = place ? meters([place.Lon, place.Lat]) : [0, 0]
+    function distanceToPlace(p: (typeof places)[string]) {
+      const [u, v] = meters([p.Lon, p.Lat])
+      return Math.hypot(x - u, y - v)
+    }
     return (
       <>
         <section className="card between flex-wrap">
@@ -407,8 +413,7 @@ export function Explore({ d }: Props) {
                   .filter((p) => p.ID !== place.ID)
                   .sort(
                     (a, b) =>
-                      Math.hypot(a.Lat - place.Lat, a.Lon - place.Lon) -
-                      Math.hypot(b.Lat - place.Lat, b.Lon - place.Lon),
+                      distanceToPlace(a) - distanceToPlace(b),
                   )
                   .slice(0, 5)
                   .map((p) => (

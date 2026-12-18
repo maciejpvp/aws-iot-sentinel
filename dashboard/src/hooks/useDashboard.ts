@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   analyze,
   get,
@@ -65,31 +65,30 @@ export function useDashboard() {
     }[]
   >([])
   const [comparison, setComparison] = useState<{ filter: Filter; data: typeof data } | null>(null)
-  const [tracks, setTracks] = useState<Tracks>({})
+  const [loaded, setLoaded] = useState<{ slot: number; rows: Tracks }>()
   const nextTrack = useRef<{ slot: number; rows: Tracks } | null>(null)
   const [person, setPerson] = useState(false)
   const restricted = !!cohorts[filter.cohort ?? '']?.MinAge
+  const needsTracks = !!manifest && !restricted && (view === 'map' || !!phone)
+  const tracks = useMemo<Tracks>(() => {
+    if (!needsTracks || loaded?.slot !== slot) return {}
+    if (slot < hi) return loaded.rows
+    return Object.fromEntries(Object.entries(loaded.rows).map(([id, ps]) =>
+      [id, ps.filter(([t]) => t <= last)]))
+  }, [needsTracks, loaded, slot, hi, last])
   useEffect(() => {
-    let alive = true
-    setTracks(!restricted && nextTrack.current?.slot === slot ? nextTrack.current.rows : {})
-    if (manifest && !restricted && slot < hi)
-      get<Tracks>('tracks/' + hours[slot + 1])
-        .then((rows) => {
-          if (alive) nextTrack.current = { slot: slot + 1, rows }
-        })
-        .catch(() => {})
-    if (manifest && !restricted && nextTrack.current?.slot !== slot)
-      get<Tracks>('tracks/' + hours[slot])
-        .then((rows) => {
-          if (alive) setTracks(rows)
-        })
-        .catch(() => {
-          if (alive) setError(true)
-        })
-    return () => {
-      alive = false
-    }
-  }, [slot, restricted, hi])
+    if (!needsTracks) return
+    const controller = new AbortController()
+    const { signal } = controller
+    if (nextTrack.current?.slot === slot) setLoaded(nextTrack.current)
+    else get<Tracks>('tracks/' + hours[slot], signal)
+      .then((rows) => { if (!signal.aborted) setLoaded({ slot, rows }) })
+      .catch(() => { if (!signal.aborted) setError(true) })
+    if (slot < hi) get<Tracks>('tracks/' + hours[slot + 1], signal)
+      .then((rows) => { if (!signal.aborted) nextTrack.current = { slot: slot + 1, rows } })
+      .catch(() => {})
+    return () => controller.abort()
+  }, [needsTracks, slot, hi])
   function remember() {
     setHistory((prev) => [
       ...prev.slice(-19),
@@ -114,7 +113,7 @@ export function useDashboard() {
     setIntervalBounds(prev.range)
     moveTo(prev.camera)
   }
-  const series = data.Series.slice(lo, hi + 1)
+  const series = useMemo(() => data.Series.slice(lo, hi + 1), [data, lo, hi])
   useEffect(() => {
     document.documentElement.classList.toggle('dark', dark)
   }, [dark])
@@ -138,14 +137,14 @@ export function useDashboard() {
   useEffect(() => {
     if (now >= last) setPlaying(false)
   }, [now, last])
-  function seek(t: number) {
+  const seek = useCallback((t: number) => {
     setPlaying(false)
     if (review) {
       setReview(null)
       moveTo(initial)
     }
     setNow(Math.max(first, Math.min(last, t)))
-  }
+  }, [first, last, review, moveTo])
   function play() {
     if (playing) return setPlaying(false)
     seek(now >= last ? first : now)

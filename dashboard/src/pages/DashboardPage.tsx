@@ -11,7 +11,7 @@ import { MapView } from '../views/MapView'
 import { DeviceView } from '../views/DeviceView'
 import { ActivityView } from '../views/ActivityView'
 import { label } from '../components/Relations'
-import { time, manifest, workspace } from '../lib/release'
+import { boundary, manifest, workspace } from '../lib/release'
 
 function Splitter({
   vertical,
@@ -84,7 +84,7 @@ export function DashboardPage() {
                     <h1>{views[d.view][0]}</h1>
                     <p className="subtle flex items-center gap-1.5">
                       <Clock3 size={12} />
-                      {time(d.sampleNow.HourMS)} NYC · <span className="truncate">{label(d.filter)}</span>
+                      {boundary(d.sampleNow.HourMS)} {workspace.timezone} · <span className="truncate">{label(d.filter)}</span>
                       {!manifest && ' ≥ ' + workspace.minimum}
                     </p>
                   </div>

@@ -1,6 +1,8 @@
 package v1
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -98,12 +100,15 @@ func (r CleanRequest) PartitionKey(day string) string {
 
 // ValidatePartitions checks the same ordered list for Glue and feature consumers.
 func (m CleanManifest) ValidatePartitions() error {
-	if m.SchemaVersion != 1 || m.CleanRows <= 0 || m.RawRows < m.CleanRows || m.RawRows-m.CleanRows != m.Duplicates {
+	if m.SchemaVersion != 1 || m.CleanRows <= 0 || m.LowAccuracy < 0 || m.LowAccuracy > m.CleanRows || m.RawRows < m.CleanRows || m.RawRows-m.CleanRows != m.Duplicates {
 		return errors.New("invalid Clean balance")
 	}
 	var rows int64
 	previous := ""
 	for _, p := range m.Partitions {
+		if sum, err := hex.DecodeString(p.SHA256); err != nil || len(sum) != sha256.Size {
+			return errors.New("invalid Clean digest")
+		}
 		if _, err := time.Parse(time.DateOnly, p.EventDate); err != nil || p.EventDate <= previous ||
 			p.Rows <= 0 || p.Rows > m.CleanRows-rows || p.Key != m.PartitionKey(p.EventDate) {
 			return errors.New("invalid Clean partition")
