@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 
 	v1 "github.com/maciejpvp/aws-iot-sentinel/contracts/v1"
@@ -58,6 +59,26 @@ func TestSimulationHistory(t *testing.T) {
 	}
 	if len(owners) != 100 || len(w.Devices) <= len(owners) || len(roles) != 7 || len(w.Places) < 10 {
 		t.Fatal("incomplete population")
+	}
+	for _, morning := range []bool{false, true} {
+		body := fmt.Sprintf(`[{"segment":"age/18–44","morning":%t,"root":{"field":"category","op":"=","value":"Wszystkie"}},{"segment":"age/45+","morning":%t,"root":{"field":"category","op":"=","value":"Wszystkie"}}]`, morning, morning)
+		path := fmt.Sprintf("/api/v1/groups/activity?from=%d&until=%d", w.Start, w.End)
+		res := httptest.NewRecorder()
+		api.ServeHTTP(res, httptest.NewRequest("POST", path, strings.NewReader(body)))
+		var results []population.ActivityResult
+		if res.Code != 200 || json.NewDecoder(res.Body).Decode(&results) != nil || len(results) != 2 || results[0].Size+results[1].Size != len(owners) {
+			t.Fatal("expected unique registered owners")
+		}
+		for _, r := range results {
+			if len(r.Cells) == 0 || strings.Contains(r.SQL, "phone_id") {
+				t.Fatal("missing or unsafe activity")
+			}
+			for _, cell := range r.Cells {
+				if cell.Start < w.Start || cell.End > w.End || morning && cell.MorningCount < population.Minimum || !morning && cell.Visits < population.Minimum {
+					t.Fatal("invalid weekly bucket")
+				}
+			}
+		}
 	}
 	var a population.Analysis
 	get(fmt.Sprintf("population?from=%d&until=%d", w.End-168*population.Hour, w.End), &a)

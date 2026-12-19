@@ -3,7 +3,9 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"log"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -12,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	v1 "github.com/maciejpvp/aws-iot-sentinel/contracts/v1"
 	"github.com/maciejpvp/aws-iot-sentinel/internal/demo"
 	"github.com/maciejpvp/aws-iot-sentinel/internal/jobs"
 	"github.com/maciejpvp/aws-iot-sentinel/internal/population"
@@ -57,6 +60,7 @@ func workspace(files map[string]json.RawMessage, synthetic bool, src jobs.Source
 	ages := map[string]int{}
 	owners := map[string]string{}
 	refs := map[string]phoneRef{}
+	var activity population.Activity
 	if synthetic {
 		if m.Version != 3 || !demo.Trusted(m.Input, os.Getenv("SENTINEL_SYNTHETIC_SHA256")) {
 			return nil, errors.New("unrecognized synthetic input")
@@ -85,6 +89,39 @@ func workspace(files map[string]json.RawMessage, synthetic bool, src jobs.Source
 		for _, p := range pois {
 			geo.landmarks = append(geo.landmarks, landmark{project(p.Lon, p.Lat), p})
 		}
+		var residents []population.Resident
+		seen := map[string]bool{}
+		for _, id := range slices.Sorted(maps.Keys(devices)) {
+			person := devices[id].Owner
+			if person.ID == "" {
+				person.ID = id
+			}
+			if seen[person.ID] {
+				continue
+			}
+			seen[person.ID] = true
+			var events struct {
+				Visits []v1.Visit `json:"visits"`
+			}
+			if json.Unmarshal(files[refs[id].Events], &events) != nil {
+				return nil, errors.New("invalid synthetic visits")
+			}
+			residents = append(residents, population.Resident{Person: person, Visits: events.Visits})
+		}
+		activity = population.NewActivity(residents, pois, doc.View.Start, doc.View.End, zone)
+		mux.HandleFunc("POST /api/v1/groups/activity", func(w http.ResponseWriter, r *http.Request) {
+			var groups []population.ActivityQuery
+			from, until, ok := groupRequest(w, r, doc.View, &groups)
+			if !ok {
+				return
+			}
+			results, err := activity.Evaluate(r.Context(), from, until, groups)
+			if err != nil {
+				http.Error(w, "invalid activity group", 400)
+				return
+			}
+			respond(w, results)
+		})
 		mux.HandleFunc("GET /api/v1/tracks/{hour}", func(w http.ResponseWriter, r *http.Request) {
 			h, err := strconv.ParseInt(r.PathValue("hour"), 10, 64)
 			if err != nil || h < doc.View.Start || h >= doc.View.End || h%population.Hour != 0 {
@@ -139,14 +176,36 @@ func workspace(files map[string]json.RawMessage, synthetic bool, src jobs.Source
 			g.DY = 0
 		}
 	}
+	rows := doc.View.GroupRows(zone, synthetic)
+	regions := map[string]bool{}
+	movements := map[string]bool{}
+	for _, row := range rows {
+		regions[row.Region] = true
+		movements[row.Movement] = true
+	}
+	mux.HandleFunc("POST /api/v1/groups", func(w http.ResponseWriter, r *http.Request) {
+		var groups []population.Condition
+		from, until, ok := groupRequest(w, r, doc.View, &groups)
+		if !ok {
+			return
+		}
+		results, err := population.EvaluateGroups(r.Context(), rows, from, until, groups)
+		if err != nil {
+			http.Error(w, "invalid group", 400)
+			return
+		}
+		respond(w, results)
+	})
 	mux.HandleFunc("GET /api/v1/workspace", func(w http.ResponseWriter, r *http.Request) {
 		result := map[string]any{"devices": devices, "regions": population.Regions, "start": doc.View.Start, "end": doc.View.End, "timezone": m.Timezone, "minimum": population.Minimum, "side": population.Side}
+		result["dimensions"] = map[string]any{"region": regions, "movement": movements}
 		result["geography"] = files["district.geojson"]
 		if synthetic {
 			if m.Input == demo.InputSHA256 {
 				result["companions"] = demo.Companions
 			}
 			result["places"] = places
+			result["activity"] = map[string]any{"segments": activity.Segments, "fields": population.ActivityFields, "weeks": activity.Weeks}
 			result["cohorts"] = population.Cohorts
 			result["manifest"] = files["manifest.json"]
 
@@ -246,4 +305,16 @@ func interval(q url.Values, v population.View) (int64, int64, bool) {
 	from, e := strconv.ParseInt(q.Get("from"), 10, 64)
 	until, e2 := strconv.ParseInt(q.Get("until"), 10, 64)
 	return from, until, e == nil && e2 == nil && from < until && from >= v.Start && until <= v.End && from%population.Hour == 0 && until%population.Hour == 0
+}
+
+func groupRequest(w http.ResponseWriter, r *http.Request, view population.View, groups any) (int64, int64, bool) {
+	q, err := url.ParseQuery(r.URL.RawQuery)
+	from, until, ok := interval(q, view)
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32768))
+	decoder.DisallowUnknownFields()
+	if err != nil || !ok || len(q) != 2 || !q.Has("from") || decoder.Decode(groups) != nil || decoder.Decode(new(any)) != io.EOF {
+		http.Error(w, "invalid group request", 400)
+		return 0, 0, false
+	}
+	return from, until, true
 }

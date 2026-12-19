@@ -33,23 +33,40 @@ type Flow struct {
 }
 type ContextIndex map[int64]map[string]Context
 
-// A proximity episode requires five consecutive minutes within 80 m of one OSM centre.
-func (v View) Enrich(places []POI) map[string]POI {
-	type point struct {
-		x, y float64
-		id   string
-	}
-	grid := map[Location][]point{}
+// nearbyPoint uses the same OSM centres and distance limit for tracks and stops.
+type nearbyPoint struct {
+	x, y float64
+	id   string
+}
+
+func nearbyIndex(places []POI) func(float64, float64) nearbyPoint {
+	grid := map[Location][]nearbyPoint{}
 	for _, p := range places {
 		x, y := telemetry.Project(p.Lat, p.Lon, configs.Baseline())
 		l := Cell(x, y)
 		for i := -1; i <= 1; i++ {
 			for j := -1; j <= 1; j++ {
 				k := Location{l.X + i, l.Y + j}
-				grid[k] = append(grid[k], point{x, y, p.ID})
+				grid[k] = append(grid[k], nearbyPoint{x, y, p.ID})
 			}
 		}
 	}
+	return func(x, y float64) nearbyPoint {
+		best := 80.
+		var target nearbyPoint
+		for _, q := range grid[Cell(x, y)] {
+			if d := math.Hypot(q.x-x, q.y-y); d < best {
+				best = d
+				target = q
+			}
+		}
+		return target
+	}
+}
+
+// A proximity episode requires five consecutive minutes within 80 m of one OSM centre.
+func (v View) Enrich(places []POI) map[string]POI {
+	nearby := nearbyIndex(places)
 	used := map[string]bool{}
 	for h, tracks := range v.Tracks {
 		v.Index[h] = map[string]Context{}
@@ -59,19 +76,12 @@ func (v View) Enrich(places []POI) map[string]POI {
 			}
 			c := Context{Origin: Cell(float64(ps[0][1])/10, float64(ps[0][2])/10).Region()}
 			var since, prev int64
-			var target point
+			var target nearbyPoint
 			for _, p := range ps {
 				x, y := float64(p[1])/10, float64(p[2])/10
 				if target.id == "" || p[0]-prev > 45000 || math.Hypot(target.x-x, target.y-y) > 80 {
 					since = p[0]
-					target = point{}
-					best := 80.
-					for _, q := range grid[Cell(x, y)] {
-						if d := math.Hypot(q.x-x, q.y-y); d < best {
-							best = d
-							target = q
-						}
-					}
+					target = nearby(x, y)
 				}
 				prev = p[0]
 				if target.id != "" && p[0]-since >= 300000 {

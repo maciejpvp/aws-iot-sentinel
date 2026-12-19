@@ -55,6 +55,39 @@ func TestWorkspacePrivacy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	hidden := httptest.NewRecorder()
+	api.ServeHTTP(hidden, httptest.NewRequest("POST", "/api/v1/groups/activity", nil))
+	if hidden.Code != 404 {
+		t.Fatal("demographics enabled outside synthetic mode")
+	}
+	const good = `{"field":"movement","op":"<>","value":"long"}`
+	const path = "/api/v1/groups?from=3600000&until=7200000"
+	for _, bad := range []string{
+		`{"field":"device","op":"=","value":"private"}`,
+		`{"field":"age","op":"=","value":30}`,
+		`{"field":"movement","op":"=","value":"long' OR true --"}`,
+		`{"field":"region","op":"= true --","value":"Chelsea"}`,
+		`{"field":"iso_day","op":"=","value":"1"}`,
+		`{"field":"local_hour","op":"=","value":24}`,
+		`{"field":"local_hour","op":"=","value":null}`,
+		`{"field":"local_hour","op":"=","value":1.5}`,
+		`{"op":"OR","children":[]}`,
+		`{"op":"AND","children":[` + strings.Repeat(good+",", 63) + good + `]}`,
+		`{"op":"AND","children":[` + good + `],"unit":"people"}`,
+	} {
+		w := httptest.NewRecorder()
+		api.ServeHTTP(w, httptest.NewRequest("POST", path, strings.NewReader("["+good+","+bad+"]")))
+		if w.Code != 400 || strings.Contains(w.Body.String(), "SELECT") {
+			t.Fatal(bad, w.Code)
+		}
+	}
+	for _, body := range []string{"[" + good + "]", "[" + good + "," + good + "]", "[" + good + "]"} {
+		w := httptest.NewRecorder()
+		api.ServeHTTP(w, httptest.NewRequest("POST", path, strings.NewReader(body)))
+		if w.Code != 200 || strings.Contains(w.Body.String(), "private") || !strings.Contains(w.Body.String(), `"Total":10,"Classified":10,"Moving":0`) || w.Header().Get("Cache-Control") != "no-store" {
+			t.Fatal(w.Code, w.Body.String())
+		}
+	}
 	for path, status := range map[string]int{
 		"population?device=p017": 400, "population?movement=local&movement=long": 400,
 		"population?from=3600001&until=7200000": 400, "population?from=3600000&until=7200000&cohort=young": 400,

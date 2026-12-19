@@ -79,6 +79,8 @@ export function analyze(f: Filter, range?: [number, number], signal?: AbortSigna
   return get<Analysis>('population?' + q, signal)
 }
 export const workspace = await get<{
+  activity?: import('./groups').ActivitySchema
+  dimensions: { region: Record<string,boolean>; movement: Record<string,boolean> }
   companions?: Record<string, string>
   places?: Record<string, { ID: string; Name: string; Kind: string; Lon: number; Lat: number }>
   cohorts?: Record<string, { Name: string; MinAge: number; MaxAge: number }>

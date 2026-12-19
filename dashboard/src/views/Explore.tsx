@@ -1,10 +1,11 @@
+import {occupations} from '../lib/groups'
 import { placeName, placeDetails } from '../lib/places'
 import { Fragment, memo, useMemo, useState } from 'react'
-import { CalendarDays, Users, GitCompare, Smartphone, ArrowRight, Pin } from 'lucide-react'
-import { groupTabs, type Dashboard } from '../hooks/useDashboard'
+import { CalendarDays, Smartphone, ArrowRight } from 'lucide-react'
+import { Groups } from './Groups'
+import { type Dashboard } from '../hooks/useDashboard'
 import {
   categories,
-  cohorts,
   phones,
   number,
   time,
@@ -20,8 +21,8 @@ import {
   places,
 } from '../lib/release'
 import { center } from '../lib/map'
-import { compareHours, activityByHour, sharedMovement } from '../lib/windows'
-import { MatchLegend, PlaceIcon, Row, Stat } from '../components/Details'
+import { activityByHour, sharedMovement } from '../lib/windows'
+import { MatchLegend, PlaceIcon, Row } from '../components/Details'
 import { label } from '../components/Relations'
 import {
   Card,
@@ -96,7 +97,7 @@ export function Rhythm({ d }: Props) {
   return <Weekly series={d.series} lo={d.lo} slot={d.slot} restricted={d.restricted} seek={d.seek} />
 }
 
-const Weekly = memo(function Weekly(d: Pick<Dashboard, 'series' | 'lo' | 'slot' | 'restricted' | 'seek'>) {
+export const Weekly = memo(function Weekly(d: Pick<Dashboard, 'series' | 'lo' | 'slot' | 'restricted' | 'seek'> & {title?:string;color?:string}) {
   const bins = useMemo(
     () =>
       dayNames.map((day) =>
@@ -111,7 +112,7 @@ const Weekly = memo(function Weekly(d: Pick<Dashboard, 'series' | 'lo' | 'slot' 
   const [day, h] = selected ?? [dayNames.indexOf(weekday[d.slot]), localHour[d.slot]]
   const bin = bins[day]?.[h]
   return (
-    <Card title="Rytm tygodnia" icon={CalendarDays} action={<span className="subtle">≥100 m netto</span>}>
+    <Card title={d.title ?? 'Rytm tygodnia'} icon={CalendarDays} action={<span className="subtle">≥100 m netto</span>}>
       <div className="heat">
         <span />
         {bins[0].map((_, i) => (
@@ -139,7 +140,7 @@ const Weekly = memo(function Weekly(d: Pick<Dashboard, 'series' | 'lo' | 'slot' 
                       ? undefined
                       : {
                           background:
-                            'color-mix(in srgb,var(--mobility) ' + (14 + 86 * ratio) + '%,var(--color-card))',
+                            'color-mix(in srgb,' + (d.color ?? 'var(--mobility)') + ' ' + (14 + 86 * ratio) + '%,var(--color-card))',
                         }
                   }
                   onClick={() => d.seek(times.find((t) => t > hours[d.slot]) ?? times[0])}
@@ -157,7 +158,7 @@ const Weekly = memo(function Weekly(d: Pick<Dashboard, 'series' | 'lo' | 'slot' 
           godz.
         </b>
         <span className="flex items-center gap-2">
-          0% <span className="scale" /> 100% · luka
+          0% <span className="scale" style={{background:d.color && 'linear-gradient(to right,var(--color-muted),'+d.color+')'}} /> 100% · luka
         </span>
       </div>
       <p className="subtle mt-2">
@@ -249,101 +250,6 @@ function Similar({ d }: Props) {
     </Card>
   )
 }
-function Compare({ d }: Props) {
-  const p = d.phone
-  const other = d.comparison
-  const totals = useMemo(
-    () => other && !d.mismatch && compareHours(d.series, other.data.Series.slice(d.lo, d.hi + 1)),
-    [other, d.mismatch, d.series, d.lo, d.hi],
-  )
-  return (
-    <Card
-      icon={GitCompare}
-      title="Porównanie grup"
-      action={
-        <button className="jump" onClick={() => d.setComparison({ filter: d.filter, data: d.data })}>
-          <Pin size={14} />
-          Przypnij
-        </button>
-      }
-    >
-      {other && (
-        <button className="jump mb-3" onClick={() => d.setComparison(null)}>
-          Usuń porównanie · {label(other.filter)} ×
-        </button>
-      )}
-      {other && d.mismatch && (
-        <>
-          <p className="subtle">{d.mismatch}</p>
-          <p className="my-2">
-            Osobne obserwacje · {time(d.sampleNow.HourMS)} · ≥100 m netto / sklasyfikowane
-          </p>
-          {[d, other].map(({ filter, data }, i) => {
-            const s = data.Series[d.slot]
-            return (
-              <Stat
-                key={i}
-                label={label(filter) + (cohorts[filter.cohort ?? '']?.MinAge ? ' · osoby' : ' · telefony')}
-              >
-                {s.Classified ? s.Moving + ' / ' + s.Classified : '—'}
-              </Stat>
-            )
-          })}
-        </>
-      )}
-      {other && totals && (
-        <div className="mb-3 space-y-2">
-          {[d, other].map(({ filter }, i) => {
-            const { total, moving } = totals[i]
-            const unit = cohorts[filter.cohort ?? '']?.MinAge ? 'osobogodz.' : 'telefonogodz.'
-            return (
-              <div key={i}>
-                <Stat label={(i ? 'Przypięta · ' : '') + label(filter)}>
-                  {total
-                    ? number(moving) + ' / ' + number(total) + ' ' + unit + ' · ' + pct(moving / total)
-                    : '—'}
-                </Stat>
-                {!!total && (
-                  <div className="h-2 mt-2 rounded bg-muted">
-                    <div
-                      className="h-full rounded"
-                      style={{
-                        width: (100 * moving) / total + '%',
-                        background: i ? 'var(--geo)' : 'var(--mobility)',
-                      }}
-                    />
-                  </div>
-                )}
-              </div>
-            )
-          })}
-          <p className="subtle">
-            {totals[0].total
-              ? '≥100 m netto / sklasyfikowane · tylko wspólne godziny. Grupy mogą się pokrywać.'
-              : 'Brak wspólnych godzin z klasyfikacją.'}
-          </p>
-        </div>
-      )}
-      <p className="subtle">
-        {p ? 'Porównaj z grupą wieku' : 'Wybierz grupę odniesienia dla bieżącego zakresu'}
-      </p>
-      {Object.entries(cohorts)
-        .filter(([, c]) => !p || (p.owner.age >= c.MinAge && p.owner.age <= c.MaxAge))
-        .map(([id, c]) => (
-          <Row key={id} title={c.Name} value="Porównaj" onClick={() => d.compareGroup(id)} />
-        ))}
-    </Card>
-  )
-}
-const occupations: Record<string, string> = {
-  office: 'Praca biurowa',
-  remote: 'Praca zdalna',
-  shift: 'Praca zmianowa',
-  student: 'Studia',
-  retired: 'Emerytura',
-  tourist: 'Turystyka',
-  unemployed: 'Bez zatrudnienia',
-}
 function Profile({ d }: Props) {
   const p = d.phone!,
     o = p.owner
@@ -424,7 +330,7 @@ function Profile({ d }: Props) {
           ))}
           {!p.events.recurring.length && <p className="subtle">Brak powtórzeń w różnych dniach.</p>}
         </Card>
-        <Compare d={d} />
+        <Jump onClick={() => d.navigate('groups')}>Przejdź do grup zbiorczych</Jump>
       </div>
       <div className="duo">
         <Locations d={d} />
@@ -565,70 +471,4 @@ export function Explore({ d }: Props) {
     )
   }
   return null
-}
-function Groups({ d }: Props) {
-  return (
-    <>
-      <div className="tabs">
-        {groupTabs.map((name) => (
-          <button key={name} aria-pressed={d.tab === name} onClick={() => d.setTab(name)}>
-            {name}
-          </button>
-        ))}
-      </div>
-      <div key={d.tab} className="stack reveal">
-        {d.tab === 'Porównanie' ? (
-          <Compare d={d} />
-        ) : d.tab === 'Rytm' ? (
-          <>
-            <Rhythm d={d} />
-            <Forecast d={d} />
-          </>
-        ) : d.tab === 'Geografia' ? (
-          <>
-            <div className="spatial">
-              <Geography d={d} />
-              <Regions d={d} all />
-            </div>
-            {!d.restricted && (
-              <div className="duo">
-                {manifest && <Locations d={d} />}
-                <Clusters d={d} />
-              </div>
-            )}
-          </>
-        ) : (
-          <>
-            <div className="spatial">
-              <Geography d={d} />
-              <div className="stack">
-                <Card title={d.restricted ? 'Osoby z pomiarem' : 'Telefony z pomiarem'} icon={Users}>
-                  <strong className="text-3xl">
-                    {d.sampleNow.Total < 0 ? '—' : number(d.sampleNow.Total)}
-                  </strong>
-                  <span className="subtle ml-2">{time(d.sampleNow.HourMS)}</span>
-                  <Stat label="Godziny z klasyfikacją">
-                    {d.series.filter((v) => v.Classified > 0).length} / {d.series.length}
-                  </Stat>
-                </Card>
-                {manifest ? <Ages d={d} /> : <Regions d={d} />}
-              </div>
-            </div>
-            {!d.restricted && (
-              <details>
-                <summary>Klasy przemieszczeń</summary>
-                <Movement d={d} />
-              </details>
-            )}
-            {manifest && !d.restricted && (
-              <details>
-                <summary>Osoby w grupie</summary>
-                <People d={d} />
-              </details>
-            )}
-          </>
-        )}
-      </div>
-    </>
-  )
 }

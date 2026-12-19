@@ -1,3 +1,4 @@
+import { Questions } from '../views/PopulationActivity'
 import { useState } from 'react'
 import {
   LayoutDashboard,
@@ -10,8 +11,8 @@ import {
   ChartSpline,
   Bookmark,
   Plus,
-  X,
   Pin,
+  X,
   SlidersHorizontal,
 } from 'lucide-react'
 import { groupTabs, type GroupTab, type Dashboard, type View } from '../hooks/useDashboard'
@@ -40,13 +41,21 @@ export const views = {
 } as const
 type Saved = { filter: Filter; range: [number, number]; view: View; tab?: GroupTab }
 export function Context({ d }: { d: Dashboard }) {
-  const key = ['sentinel.views', manifest?.run_id, manifest?.release_id, hours[0], hours.at(-1), manifest?.input_sha256].join('.')
+  const key = [
+    'sentinel.views',
+    manifest?.run_id,
+    manifest?.release_id,
+    hours[0],
+    hours.at(-1),
+    manifest?.input_sha256,
+  ].join('.')
   const [saved, setSaved] = useState<Saved[]>(() => {
     try {
       const values: Saved[] = JSON.parse(sessionStorage.getItem(key) ?? '[]')
       return values.filter(
         ({ filter: f, range: [lo, hi], view, tab }) =>
-          Object.hasOwn(views, view) && (!tab || groupTabs.includes(tab)) &&
+          Object.hasOwn(views, view) &&
+          (!tab || groupTabs.includes(tab)) &&
           hours[lo] &&
           hours[hi] &&
           lo <= hi &&
@@ -72,7 +81,7 @@ export function Context({ d }: { d: Dashboard }) {
   const f = d.filter
   const current: Saved = { filter: f, range: [d.lo, d.hi], view: d.view, tab: d.tab }
   const fields = (Object.keys(f) as (keyof Filter)[]).filter((k) => f[k])
-  const reset = () => d.focus({}, undefined, undefined, d.view, 'Przegląd')
+  const reset = () => d.focus({}, undefined, undefined, d.view, 'Grupy')
   return (
     <>
       <div className="section">
@@ -90,85 +99,99 @@ export function Context({ d }: { d: Dashboard }) {
           })}
         </nav>
       </div>
-      <section className="section">
-        <h3 className="between">
-          <span className="flex gap-2 items-center">
-            <SlidersHorizontal size={14} />
-            Filtry
-          </span>
-          {!!fields.length && (
-            <button className="text-primary normal-case tracking-normal" onClick={reset}>
-              Wyczyść
+      {d.view === 'groups' && d.groups.semantic ? (
+        <Questions d={d} />
+      ) : (
+        <section className="section">
+          <h3 className="between">
+            <span className="flex gap-2 items-center">
+              <SlidersHorizontal size={14} />
+              Filtry
+            </span>
+            {!!fields.length && (
+              <button className="text-primary normal-case tracking-normal" onClick={reset}>
+                Wyczyść
+              </button>
+            )}
+          </h3>
+          {fields.map((k) => (
+            <button
+              key={k}
+              className="chip between w-full"
+              onClick={() => (k === 'device' ? reset() : d.focus({ ...f, [k]: undefined }))}
+            >
+              {label({ [k]: f[k] })}
+              <X size={12} />
+            </button>
+          ))}
+          {(
+            [
+              ['cohort', 'Grupa', Object.entries(cohorts).map(([id, c]) => [id, c.Name])],
+              ['region', 'Rejon', landmarks.map(([r]) => [r, r])],
+              [
+                'movement',
+                'Przemieszczenie netto',
+                Object.entries(categories).map(([id, c]) => [id, c.label]),
+              ],
+            ] as const
+          ).map(
+            ([k, name, options]) =>
+              options.length > 0 && (
+                <label className="block subtle" key={k}>
+                  {name}
+                  <select
+                    className="field"
+                    value={f[k] ?? ''}
+                    onChange={(e) =>
+                      d.focus(
+                        { ...f, device: undefined, [k]: e.target.value || undefined },
+                        undefined,
+                        undefined,
+                        k === 'cohort' || d.phone ? 'overview' : d.view,
+                      )
+                    }
+                  >
+                    <option value="">Wszystkie</option>
+                    {options.map(([id, text]) => (
+                      <option key={id} value={id}>
+                        {text}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ),
+          )}
+          {d.groups.context && (
+            <button
+              className="action"
+              onClick={() => {
+                d.groups.setPin({ id: 'pin', name: 'Przypięte · ' + label(f), root: d.groups.context! })
+                if (!d.groups.semantic) d.groups.setIDs([d.groups.saved[0]?.id, 'pin'])
+              }}
+            >
+              <Pin size={14} /> Przypnij do porównania
             </button>
           )}
-        </h3>
-        {fields.map((k) => (
-          <button
-            key={k}
-            className="chip between w-full"
-            onClick={() => (k === 'device' ? reset() : d.focus({ ...f, [k]: undefined }))}
-          >
-            {label({ [k]: f[k] })}
-            <X size={12} />
-          </button>
-        ))}
-        {(
-          [
-            ['cohort', 'Grupa', Object.entries(cohorts).map(([id, c]) => [id, c.Name])],
-            ['region', 'Rejon', landmarks.map(([r]) => [r, r])],
-            ['movement', 'Przemieszczenie netto', Object.entries(categories).map(([id, c]) => [id, c.label])],
-          ] as const
-        ).map(
-          ([k, name, options]) =>
-            options.length > 0 && (
-              <label className="block subtle" key={k}>
-                {name}
-                <select
-                  className="field"
-                  value={f[k] ?? ''}
-                  onChange={(e) =>
-                    d.focus(
-                      { ...f, device: undefined, [k]: e.target.value || undefined },
-                      undefined,
-                      undefined,
-                      k === 'cohort' && e.target.value ? 'groups' : d.phone ? 'overview' : d.view,
-                    )
-                  }
-                >
-                  <option value="">Wszystkie</option>
-                  {options.map(([id, text]) => (
-                    <option key={id} value={id}>
-                      {text}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            ),
-        )}
-        <button className="action" onClick={() => d.setComparison({ filter: f, data: d.data })}>
-          <Pin size={14} />
-          Przypnij do porównania
-        </button>
-        {d.comparison && (
-          <div className="between" style={{color:"var(--geo)"}}>
-            <button
-              onClick={() =>
-                d.focus(
-                  d.comparison!.filter,
-                  undefined,
-                  undefined,
-                  d.comparison!.filter.device ? 'people' : 'groups',
-                )
-              }
-            >
-              {label(d.comparison.filter)}
-            </button>
-            <button aria-label="Usuń porównanie" onClick={() => d.setComparison(null)}>
-              <X size={14} />
-            </button>
-          </div>
-        )}
-      </section>
+          {d.groups.pin && (
+            <div className="between">
+              <button
+                className="jump"
+                onClick={() => {
+                  d.groups.switchMode(false)
+                  d.groups.setIDs(['all', 'pin'])
+                  d.focus(d.phone ? {} : f, undefined, undefined, 'groups', 'Porównanie')
+                  d.setExpanded(true)
+                }}
+              >
+                {d.groups.pin.name}
+              </button>
+              <button aria-label="Odepnij grupę" onClick={() => d.groups.setPin(undefined)}>
+                <X size={14} />
+              </button>
+            </div>
+          )}
+        </section>
+      )}
       <section className="section">
         <h3 className="between">
           Zapisane widoki
@@ -185,7 +208,7 @@ export function Context({ d }: { d: Dashboard }) {
         {saved.map(({ view, filter, range, tab }, i) => (
           <div className="between saved" key={i}>
             <Row
-              title={views[view][0] + (tab && tab !== 'Przegląd' ? ' · ' + tab : '')}
+              title={views[view][0] + (tab && tab !== 'Grupy' ? ' · ' + tab : '')}
               sub={
                 label(filter) +
                 ' · ' +
@@ -201,7 +224,7 @@ export function Context({ d }: { d: Dashboard }) {
                       range,
                       view,
                     )
-                  : d.focus(filter, undefined, range, view, tab ?? 'Przegląd')
+                  : d.focus(filter, undefined, range, view, tab ?? 'Grupy')
               }
             />
             <button aria-label="Usuń widok" onClick={() => save(saved.filter((_, j) => j !== i))}>

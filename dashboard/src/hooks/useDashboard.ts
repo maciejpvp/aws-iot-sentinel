@@ -20,12 +20,13 @@ import {
 } from '../lib/release'
 import { busiestHour } from '../lib/windows'
 import type { Tracks } from '../lib/playback'
+import { useGroups } from './useGroups'
 import { useCamera } from './useCamera'
 import { center, initial, type Hit } from '../lib/map'
 import type { Device, Phone, Review, Truth } from '../lib/types'
 
 export type View = 'overview' | 'groups' | 'people' | 'places' | 'flows' | 'links' | 'map' | 'forecast'
-export const groupTabs = ['Przegląd', 'Geografia', 'Rytm', 'Porównanie'] as const
+export const groupTabs = ['Grupy', 'Kreator grup', 'Porównanie'] as const
 export type GroupTab = (typeof groupTabs)[number]
 export type Dashboard = ReturnType<typeof useDashboard>
 export function useDashboard() {
@@ -55,17 +56,9 @@ export function useDashboard() {
   const [lo, hi] = interval
   const first = start + lo * hour,
     last = start + (hi + 1) * hour - 1
-  const [tab, setTab] = useState<GroupTab>('Przegląd')
-  const [comparison, setComparison] = useState<{ filter: Filter; data: Pick<typeof data, 'Series'> } | null>(
-    null,
-  )
-  const mismatch =
-    comparison &&
-    (filter.device || comparison.filter.device
-      ? 'Pojedynczy telefon daje tylko 0 lub 100%. Porównanie grup wymaga dwóch zbiorowości.'
-      : !!cohorts[comparison.filter.cohort ?? '']?.MinAge !== !!cohorts[filter.cohort ?? '']?.MinAge
-        ? 'Różne jednostki (osoby i telefony). Wybierz dwie grupy o tej samej jednostce.'
-        : null)
+  const [tab, setTab] = useState<GroupTab>('Grupy')
+  const groups = useGroups(view === 'groups' ? tab : '', lo, hi, filter)
+  const comparison = groups.pair && groups.results ? groups.results[1].Series : undefined
   const [loaded, setLoaded] = useState<{ slot: number; rows: Tracks }>()
   const nextTrack = useRef<{ slot: number; rows: Tracks } | null>(null)
   const [person, setPerson] = useState(false)
@@ -189,29 +182,11 @@ export function useDashboard() {
       if (!signal.aborted) setBusy(false)
     }
   }
-  const pinRequest = useRef<AbortController | null>(null)
-  function pin(next: typeof comparison) {
-    pinRequest.current?.abort()
-    setComparison(next && { filter: next.filter, data: { Series: next.data.Series } })
-    if (next) setExpanded(true)
-  }
-  async function compareGroup(cohort: string) {
-    const ref = phone ? { cohort } : { ...filter, cohort }
-    pinRequest.current?.abort()
-    pinRequest.current = new AbortController()
-    const { signal } = pinRequest.current
-    try {
-      const data = await analyze(ref, interval, signal)
-      if (!signal.aborted) pin({ filter: ref, data })
-    } catch {
-      if (!signal.aborted) setError(true)
-    }
-  }
   function selectPhone(next: Device, asPerson = true, range = interval, target: View = 'people') {
     return load(
       (signal) => Promise.all([inspect(next, range, signal), analyze({ device: next.id }, range, signal)]),
       ([p, stats]) => {
-        setTab('Przegląd')
+        setTab('Grupy')
         setPlaying(false)
         setView(target)
         changeRange(range)
@@ -239,7 +214,7 @@ export function useDashboard() {
     if (innerWidth < 960) setLeft(false)
     if (innerWidth < 1180) setPanel(false)
     if (phone && (target === 'groups' || target === 'overview')) return focus({}, undefined, interval, target)
-    if (target !== view) setTab('Przegląd')
+    if (target !== view) setTab('Grupy')
     setView(target)
   }
   function focus(
@@ -247,7 +222,7 @@ export function useDashboard() {
     cluster?: Cluster,
     range = interval,
     target: View = view,
-    section = target === view ? tab : 'Przegląd',
+    section = target === view ? tab : 'Grupy',
   ) {
     if (next.device && next.device !== phone?.id) {
       const device = phones.find((p) => p.id === next.device)
@@ -295,7 +270,7 @@ export function useDashboard() {
     setPlaying(false)
 
     seek(point.measured_ms)
-    setTab('Przegląd')
+    setTab('Grupy')
     setView('map')
     setPanel(true)
     setReview({ ...item, index })
@@ -333,10 +308,8 @@ export function useDashboard() {
     setPerson,
     tracks,
     restricted,
-    compareGroup,
+    groups,
     comparison,
-    mismatch,
-    setComparison: pin,
     lo,
     hi,
     series,

@@ -83,7 +83,6 @@ export function Metrics({ d }: Props) {
           className="card"
           onClick={() => {
             d.navigate(!manifest && i === 0 ? 'groups' : target)
-            if (i === 3) d.setTab('Rytm')
           }}
         >
           <span className="flex items-center gap-2 subtle">
@@ -207,7 +206,7 @@ export function Regions({ d, all = false }: Props & { all?: boolean }) {
       <Bars
         rows={ranked(d.restricted ? d.data.Regions : d.dist.Areas).slice(0, all ? undefined : 7)}
         select={(region) =>
-          d.focus({ ...d.filter, device: undefined, region }, undefined, undefined, 'groups', 'Geografia')
+          d.focus({ ...d.filter, device: undefined, region }, undefined, undefined, 'places')
         }
       />
     </Card>
@@ -237,7 +236,7 @@ export function Flows({ d, all = false }: Props & { all?: boolean }) {
                 { ...d.filter, device: undefined, origin: r.From, region: r.To, movement: r.Movement },
                 undefined,
                 undefined,
-                'groups',
+                'overview',
               )
             }
           >
@@ -430,7 +429,7 @@ export function Ages({ d }: Props) {
             { ...d.filter, device: undefined, cohort: rows.find(([k]) => cohorts[k].Name === name)![0] },
             undefined,
             undefined,
-            'groups',
+            'overview',
           )
         }
       />
@@ -490,8 +489,7 @@ export function Geography({ d }: Props) {
                     { ...d.filter, device: undefined, region },
                     undefined,
                     undefined,
-                    'groups',
-                    'Geografia',
+                    'places',
                   )
                 }
               >
@@ -591,7 +589,7 @@ export function ActivityView({ d }: Props) {
           Tło historyczne
         </button>
       </section>
-      {manifest && d.view !== 'groups' && <Ages d={d} />}
+      {manifest && <Ages d={d} />}
       {manifest && !d.restricted && (
         <button className="action m-4" onClick={() => d.navigate('flows')}>
           <Route size={15} />

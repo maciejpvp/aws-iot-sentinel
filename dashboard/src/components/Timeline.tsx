@@ -1,9 +1,9 @@
+import { ActivityTimeline } from '../views/PopulationActivity'
 import { memo, useMemo, useState, useCallback, useRef } from 'react'
 import { Dialog, DialogContent, DialogTrigger } from './ui/dialog'
 import { availability, timeAt, timelineValues, windowFor, type Range } from '../lib/windows'
 import { Rhythm } from '../views/Explore'
 import { Movement } from '../views/ActivityView'
-import { label } from './Relations'
 import { ChevronDown, ChevronUp, Play, Pause, CalendarDays, ChartNoAxesCombined } from 'lucide-react'
 import type { Dashboard } from '../hooks/useDashboard'
 import {
@@ -118,7 +118,7 @@ const Chart = memo(function Chart(
   const x = (i: number) => (i + 0.5) * step
   const { graphic, peak, actual, forecast, pinned, ref, empty } = useMemo(() => {
     const slots = hours.slice(d.lo, d.hi + 1)
-    const ref = relative ? d.comparison?.data.Series.slice(d.lo, d.hi + 1) : undefined
+    const ref = relative ? d.comparison : undefined
     const actual = timelineValues(rows, slots, relative)
     const pinned = ref ? timelineValues(ref, slots, true) : []
     const forecast = relative ? [] : rows.map((r, i) => (actual[i] == null ? null : r.Forecast))
@@ -329,9 +329,11 @@ const Chart = memo(function Chart(
               {date(tip)} · {time(tip, true)}
             </strong>
             <div className="subtle">{period(index + d.lo)} · ≥100 m netto</div>
-            <div>Obserwacje · {display(actual[index], value)}</div>
+            <div>
+              {ref ? 'Grupa A' : 'Obserwacje'} · {display(actual[index], value)}
+            </div>
             {ref ? (
-              <div>Przypięta · {display(pinned[index], ref[index])}</div>
+              <div>Grupa B · {display(pinned[index], ref[index])}</div>
             ) : (
               <div>Prognoza · {number(forecast[index], 1)}</div>
             )}
@@ -358,7 +360,9 @@ export function Timeline({ d }: { d: Dashboard }) {
   )
   const now = d.scrubbing ? (draft ?? d.now) : d.now
   const [mode, setMode] = useState('line')
-  const chart = d.comparison || d.view === 'forecast' || (d.restricted && mode === 'donut') ? 'line' : mode
+  const activity = d.view === 'groups' && d.groups.semantic
+  const relative = !!d.groups.pair
+  const chart = relative || d.view === 'forecast' || (d.restricted && mode === 'donut') ? 'line' : mode
   const detail = useMemo(
     () =>
       d.expanded &&
@@ -369,7 +373,21 @@ export function Timeline({ d }: { d: Dashboard }) {
       ),
     [chart, d],
   )
-  const presets = useMemo(() => [1, 7, 30].map((n) => windowFor(dates, d.slot, n)), [d.slot])
+  const presets = useMemo(() => {
+    if (!activity) return [1, 7, 30].map((n) => windowFor(dates, d.slot, n))
+    const weeks = workspace.activity!.weeks
+    const index = Math.max(
+      0,
+      weeks.findIndex(([a, b]) => hours[d.slot] >= a && hours[d.slot] < b),
+    )
+    return [1, 4].map(
+      (n) =>
+        [
+          hours.indexOf(weeks[Math.max(0, index - n + 1)][0]),
+          hours.indexOf(weeks[Math.min(weeks.length - 1, Math.max(index, n - 1))][1] - hour),
+        ] as Range,
+    )
+  }, [d.slot, activity])
   const fullDays = useMemo(
     () =>
       dates[d.lo - 1] === dates[d.lo] || dates[d.hi + 1] === dates[d.hi]
@@ -377,8 +395,8 @@ export function Timeline({ d }: { d: Dashboard }) {
         : new Set(dates.slice(d.lo, d.hi + 1)).size,
     [d.lo, d.hi],
   )
-  const hasGap = useMemo(() => d.series.some((r) => !r.Classified), [d.series])
-  const relative = !d.mismatch && d.comparison && d.view !== 'forecast'
+  const series = relative && d.groups.results ? d.groups.results[0].Series : d.series
+  const hasGap = useMemo(() => series.some((r) => !r.Classified), [series])
   return (
     <footer className="flex h-full flex-col border-t bg-card">
       <div className="time-tools">
@@ -404,18 +422,16 @@ export function Timeline({ d }: { d: Dashboard }) {
             <span className="hidden sm:inline"> · {workspace.timezone}</span>
           </p>
         </div>
-        {!d.expanded && (
+        {!activity && !d.expanded && (
           <div className="compact-key">
             <span>
               <i style={{ background: 'var(--mobility)' }} /> ≥100 m netto ·{' '}
-              {relative ? '% sklasyfikowanych' : d.restricted ? 'osoby' : 'telefony'}
+              {relative ? 'A · % sklasyfikowanych' : d.restricted ? 'osoby' : 'telefony'}
             </span>
-            <span className="truncate" title={d.mismatch ?? undefined}>
-              {d.mismatch ? (
-                'Porównanie niedostępne'
-              ) : relative && d.comparison ? (
+            <span className="truncate">
+              {relative ? (
                 <>
-                  <i className="comparison-key" /> {label(d.comparison.filter)}
+                  <i className="comparison-key" /> B · {d.groups.b?.name}
                 </>
               ) : (
                 <>
@@ -430,10 +446,10 @@ export function Timeline({ d }: { d: Dashboard }) {
             return (
               <button
                 key={i}
-                aria-pressed={fullDays === [1, 7, 30][i]}
+                aria-pressed={fullDays === (activity ? [7, 28] : [1, 7, 30])[i]}
                 onClick={() => d.focus(d.filter, undefined, range)}
               >
-                {['Dzień', 'Tydzień', '30 dni'][i]}
+                {(activity ? ['Tydzień', '4 tyg.'] : ['Dzień', 'Tydzień', '30 dni'])[i]}
               </button>
             )
           })}
@@ -448,71 +464,75 @@ export function Timeline({ d }: { d: Dashboard }) {
           {d.expanded ? <ChevronDown /> : <ChevronUp />}
         </Button>
       </div>
-      {d.expanded && (
-        <div className="dockhead">
-          <div className="flex items-center gap-2 font-semibold text-sm text-foreground">
-            <ChartNoAxesCombined size={17} className="text-primary" />
-            <select
-              className="bg-card"
-              aria-label="Wykres"
-              disabled={!!d.comparison || d.view === 'forecast'}
-              value={chart}
-              onChange={(e) => setMode(e.target.value)}
-            >
-              <option value="line">Przemieszczenie ≥100 m netto</option>
-              <option value="bars">Aktywność</option>
-              {!d.restricted && <option value="donut">Przemieszczenia</option>}
-            </select>
-          </div>
-          {chart === 'line' && (
-            <>
-              <span>
-                <i style={{ background: 'var(--mobility)' }} />{' '}
-                {relative ? '% sklasyfikowanych' : d.restricted ? 'Osoby' : 'Telefony'}
-              </span>
-              {!relative && (
-                <span>
-                  <i className="forecast-key" /> Prognoza
-                </span>
+      {activity ? (
+        <ActivityTimeline d={d} />
+      ) : (
+        <>
+          {d.expanded && (
+            <div className="dockhead">
+              <div className="flex items-center gap-2 font-semibold text-sm text-foreground">
+                <ChartNoAxesCombined size={17} className="text-primary" />
+                <select
+                  className="bg-card"
+                  aria-label="Wykres"
+                  disabled={relative || d.view === 'forecast'}
+                  value={chart}
+                  onChange={(e) => setMode(e.target.value)}
+                >
+                  <option value="line">Przemieszczenie ≥100 m netto</option>
+                  <option value="bars">Aktywność</option>
+                  {!d.restricted && <option value="donut">Przemieszczenia</option>}
+                </select>
+              </div>
+              {chart === 'line' && (
+                <>
+                  <span>
+                    <i style={{ background: 'var(--mobility)' }} />{' '}
+                    {relative ? 'A · % sklasyfikowanych' : d.restricted ? 'Osoby' : 'Telefony'}
+                  </span>
+                  {!relative && (
+                    <span>
+                      <i className="forecast-key" /> Prognoza
+                    </span>
+                  )}
+                  {relative && (
+                    <span style={{ color: 'var(--geo)' }}>
+                      <i className="comparison-key" /> B · {d.groups.b?.name}
+                    </span>
+                  )}
+                  {d.view === 'forecast' && (
+                    <span>
+                      <i style={{ background: 'var(--deviation)' }} /> Historia P10–P90 ·
+                      <i className="bg-muted-foreground" /> Wczoraj
+                    </span>
+                  )}
+                </>
               )}
-              {relative && d.comparison && (
-                <button style={{ color: 'var(--geo)' }} onClick={() => d.setComparison(null)}>
-                  <i className="comparison-key" /> {label(d.comparison.filter)} ×
-                </button>
-              )}
-              {d.view === 'forecast' && (
-                <span>
-                  <i style={{ background: 'var(--deviation)' }} /> Historia P10–P90 ·
-                  <i className="bg-muted-foreground" /> Wczoraj
-                </span>
-              )}
-            </>
+              {chart === 'line' && hasGap && <span>▧ Luka w bieżącej serii</span>}
+            </div>
           )}
-          {chart === 'line' && hasGap && <span>▧ Luka w bieżącej serii</span>}
-          {d.view === 'forecast' && d.comparison && <span>Porównanie wstrzymane</span>}
-          {d.mismatch && (
-            <button className="text-destructive whitespace-normal" onClick={() => d.setComparison(null)}>
-              {d.mismatch} ×
-            </button>
+          {detail}
+          {relative && !d.comparison ? (
+            <p className="subtle m-auto">Brak serii porównawczych</p>
+          ) : (
+            <Chart
+              series={series}
+              view={d.view}
+              key={d.lo + '-' + d.hi}
+              expanded={d.expanded && chart === 'line'}
+              restricted={relative || d.restricted}
+              comparison={d.comparison}
+              lo={d.lo}
+              hi={d.hi}
+              now={now}
+              preview={preview}
+              playing={d.playing}
+              dragging={d.scrubbing}
+              seek={d.seek}
+            />
           )}
-        </div>
+        </>
       )}
-      {detail}
-      <Chart
-        series={d.series}
-        view={d.view}
-        key={d.lo + '-' + d.hi}
-        expanded={d.expanded && chart === 'line'}
-        restricted={d.restricted}
-        comparison={relative ? d.comparison : null}
-        lo={d.lo}
-        hi={d.hi}
-        now={now}
-        preview={preview}
-        playing={d.playing}
-        dragging={d.scrubbing}
-        seek={d.seek}
-      />
     </footer>
   )
 }

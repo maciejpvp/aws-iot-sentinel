@@ -324,13 +324,7 @@ func (v View) Analyze(f Filter, zone *time.Location) Analysis {
 		if private || g.Count == 0 {
 			continue
 		}
-		s.Total += g.Count
-		if g.Movement != "partial" {
-			s.Classified += g.Count
-		}
-		if moving {
-			s.Moving += g.Count
-		}
+		s.add(g.Movement, g.Count)
 		if h >= v.Start && h < v.End {
 			rows[h] = append(rows[h], g)
 		}
@@ -442,4 +436,14 @@ func (v View) Analyze(f Filter, zone *time.Location) Analysis {
 		a.Correlation = &r
 	}
 	return a
+}
+
+func (s *Sample) add(movement string, count int) {
+	s.Total += count
+	if movement != "partial" {
+		s.Classified += count
+	}
+	if movement == "local" || movement == "long" {
+		s.Moving += count
+	}
 }

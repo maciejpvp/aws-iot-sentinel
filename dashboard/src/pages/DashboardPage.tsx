@@ -4,6 +4,7 @@ import { PanelRightClose, X, Clock3 } from 'lucide-react'
 import { useDashboard } from '../hooks/useDashboard'
 import { Toolbar } from '../components/Toolbar'
 import { Context, views } from '../components/Context'
+import { GroupInspector } from '../views/Groups'
 import { Explore } from '../views/Explore'
 import { Timeline, RangePicker } from '../components/Timeline'
 import { Button } from '../components/ui/button'
@@ -84,13 +85,13 @@ export function DashboardPage() {
                     <h1>{views[d.view][0]}</h1>
                     <p className="subtle flex items-center gap-1.5">
                       <Clock3 size={12} />
-                      {boundary(d.sampleNow.HourMS)} {workspace.timezone} · <span className="truncate">{label(d.filter)}</span>
+                      {boundary(d.sampleNow.HourMS)} {workspace.timezone} · <span className="truncate">{d.view === 'groups' ? d.groups.semantic ? 'Populacja · raporty tygodniowe' : 'Agregaty godzinowe' : label(d.filter)}</span>
                       {!manifest && ' ≥ ' + workspace.minimum}
                     </p>
                   </div>
                   <RangePicker d={d} />
                 </div>
-                {d.restricted && <p className="mx-5 mb-2 subtle">
+                {d.restricted && d.view !== 'groups' && <p className="mx-5 mb-2 subtle">
                   Tylko agregaty · min. {workspace.minimum} osób w każdej niepustej klasie. Luki oznaczają brak danych lub ukryty wynik.
                   {' '}<button className="text-primary" onClick={() => d.focus({...d.filter, cohort:undefined})}>Usuń filtr wieku</button>
                 </p>}
@@ -118,7 +119,7 @@ export function DashboardPage() {
                   </Button>
                 </div>
                 <div className="overflow-auto divide-y reveal" key={title + d.view + JSON.stringify(d.filter)}>
-                  {d.panel && (d.phone ? <DeviceView d={d} /> : <ActivityView d={d} />)}
+                  {d.panel && (d.view === 'groups' ? <GroupInspector d={d} /> : d.phone ? <DeviceView d={d} /> : <ActivityView d={d} />)}
                 </div>
               </aside>
             </div>

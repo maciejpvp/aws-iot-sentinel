@@ -142,7 +142,7 @@ function SearchDialog({ d }: { d: Dashboard }) {
         ...Object.entries(cohorts).map(([id, c]) => ({
           name: c.Name,
           detail: 'Grupa',
-          select: () => d.focus({ cohort: id }, undefined, undefined, 'groups'),
+          select: () => d.focus({ cohort: id }, undefined, undefined, 'overview'),
         })),
         ...Object.values(places).map((p) => ({
           name: p.Name,
@@ -212,13 +212,13 @@ function Breadcrumbs({ d }: { d: Dashboard }) {
   const steps: {name: string; go: () => void}[] = [{ name: views.overview[0], go: () => d.focus({}, undefined, undefined, 'overview') }]
   if (d.view !== 'overview') steps.push({
     name: views[d.view][0],
-    go: () => d.focus({ ...d.filter, cohort: undefined, device: undefined }, undefined, undefined, d.view, 'Przegląd'),
+    go: () => d.focus({ ...d.filter, cohort: undefined, device: undefined }, undefined, undefined, d.view, 'Grupy'),
   })
   if (d.filter.cohort || d.phone) steps.push({
     name: label({ cohort: d.filter.cohort, device: d.phone?.id }),
-    go: () => d.setTab('Przegląd'),
+    go: () => d.setTab('Grupy'),
   })
-  if (d.view === 'groups' && d.tab !== 'Przegląd') steps.push({ name: d.tab, go: () => {} })
+  if (d.view === 'groups' && d.tab !== 'Grupy') steps.push({ name: d.tab, go: () => {} })
   return (
     <nav
       ref={nav}

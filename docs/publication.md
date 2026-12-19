@@ -182,19 +182,72 @@ Manifest v3 zawiera mapę SHA-256 dla każdego wycinka. [Odczyt](../internal/rel
 
 Vite przekazuje żądania do [lokalnego API Go](../cmd/dashboard-api) na 127.0.0.1:8080. API sprawdza sumy i referencje przy starcie i przypina wydanie z `out/active` do restartu. Niepełne wydanie blokuje start. Odpowiedzi mają `Cache-Control: no-store`. Błąd pobierania filtra pozostawia ostatni poprawny wynik. Podkład to [lokalny wycinek OSM](../testdata/nyc/README.md).
 
-- `GET /api/v1/workspace` udostępnia czas, rejony i geografię. Tylko symulacja zawiera manifest i katalog postaci. [Symulacja populacji](population.md) używa rejestru Raw z przypisaniami telefonów. Wiek służy do porównań grup, a narodowość i zajęcie do wyszukiwania postaci. Starszy [scenariusz regresyjny](../internal/demo/people.go) przypisuje urządzenie `p017` Jonesowi.
+- `GET /api/v1/workspace` udostępnia czas, rejony i geografię. Tylko symulacja zawiera manifest i katalog postaci. [Symulacja populacji](population.md) używa rejestru Raw z przypisaniami telefonów. Wiek służy do gotowych zestawień w symulacji, a narodowość i zajęcie do wyszukiwania postaci. Starszy [scenariusz regresyjny](../internal/demo/people.go) przypisuje urządzenie `p017` Jonesowi.
 - `GET /api/v1/population?region=Chelsea&movement=long` zwraca szeregi godzinowe, rozkłady, skupiska, MAE i korelację. Opcjonalne powtarzalne `cell=-1:2` ogranicza wynik do wskazanych pól. `from` i `until` to para granic godzin w ms UTC, koniec wyłączny. API wyznacza pola, skupiska, MAE i korelację w przedziale, a klient pokazuje odpowiedni fragment historii. Wybór skupiska zachowuje jego pola przy zmianie godziny. Skład grupy może się zmienić.
 - `GET /api/v1/devices/p017?from=1770008400000&until=1770094800000` pobiera historię pierwszego dnia lokalnego. Obie granice muszą wskazywać pełne godziny w wydaniu. Brak obu oznacza całe wydanie. Odpowiedź zawiera `profile`, `events`, `evidence` i `points`. Przejazdy przecinające zakres zachowują pełny czas i dystans. Próbki, okna dowodowe, czas postoju i współobecność dotyczą wyłącznie zakresu z wyłącznym końcem. Liczymy zakończone wizyty przecinające zakres. Powtarzalny przejazd wymaga wyjazdów z tej samej lokalizacji do tego samego celu w co najmniej dwóch różnych dniach lokalnych w zakresie. Hipotezy domu i pracy dotyczą wydania.
 - Szczegóły i `GET /api/v1/releases/active` wymagają `-synthetic`, wersji 3 i przypiętego SHA-256 manifestu wejścia. Odczyt v1 pozostaje dostępny do weryfikacji archiwów. Aby zmienić wersję, wykonaj `make test-local` i uruchom dashboard ponownie. Pakiet aktywnego wydania pomija precyzyjne pliki GPS. Po weryfikacji startowej API odczytuje na żądanie tylko partycje telefonu przecinające zakres i ponownie sprawdza ich skróty. Uszkodzenie pliku zwraca HTTP 503.
 - Poza tą symulacją publikacja v2 obejmuje wyłącznie manifest, podkład i `population/hourly.json`. Przykład pola w pliku populacji to `"view_v1":{"Start":1772514000000,"End":1772600400000,"Groups":[]}`. Grupa ma godzinę `HourMS`, indeksy `X,Y`, klasę `Movement` i liczność `Count`. Przed zapisem odrzucamy grupy poniżej 10 urządzeń w każdym rozłącznym przekroju godzina × pole × klasa. Nie publikujemy sum uzupełniających. API powtarza kontrolę przed filtrowaniem. Wyniki opisują widoczną część populacji. Całkowity brak widocznych grup w godzinie oznacza brak danych (`Total=-1`). Wersja 3 zawiera `view_v1` z członkostwem i przebiegiem GPS wyłącznie dla symulacji. Starsze wydania wymagają ponownego przeliczenia.
 - API bez flagi wymaga lokalnej zmiennej `SENTINEL_PASSWORD` i HTTP Basic dla użytkownika `sentinel`. Oba serwery służą wyłącznie do lokalnego dev. Wydawca i podkład muszą być zaufane. Próg nie chroni przed wszystkimi atakami przez porównywanie wydań. Przed dostępem sieciowym potrzebne są TLS, autoryzacja ról i ocena ryzyka ponownej identyfikacji.
 
+### Grupy, kreator i porównanie
+
+#### Populacja syntetyczna
+
+W symulacji domyślny widok **Populacja** wykorzystuje [agregaty aktywności](../internal/population/activity.go). **Urządzenia** zachowują dotychczasowe definicje i wykresy. W wydaniu agregatowym v2 nie ma wymiarów demograficznych, metadanych aktywności ani trasy HTTP do tych obliczeń.
+
+Kreator rozdziela segment populacji, warunki dotyczące wizyt oraz miarę. Wybieramy jedno pasmo wieku (18–44, 45+), zajęcie lub narodowość. Nie przecinamy tych wymiarów. Lista B zawiera wyłącznie grupy z tego samego wymiaru co A. Warunki AND i OR dotyczą kategorii miejsca, typu dnia, dnia tygodnia, sześciogodzinnej pory i rejonu. Dostępne wartości podpowiada pole `activity` w `GET /api/v1/workspace`, wyliczone z widocznych klas całego wydania. Wartość może nie wystąpić w wybranym tygodniu. Nazwa, segment i drzewo reguł trafiają do `sentinel.activity.v1` w pamięci lokalnej przeglądarki. Miara i zakres czasu należą do analizy.
+
+Przykład `POST /api/v1/groups/activity?from=1774756800000&until=1775361600000` dla przypiętej historii z 90 dni
+
+```json
+[
+  {"segment":"age/18–44","root":{"op":"AND","children":[{"field":"category","op":"=","value":"Park"}]}},
+  {"segment":"age/45+","root":{"op":"AND","children":[{"field":"category","op":"=","value":"Park"}]}}
+]
+```
+
+Odpowiedź zawiera rozmiar segmentu `Size`, widoczne agregaty `Cells` i podgląd `SQL`. Obowiązują limity drzewa i składni żądania jak w trybie urządzeń. Dopuszczamy operatory `=` i `<>` oraz wartości z katalogu pól. Dla kategorii `Wszystkie` dopuszczamy wyłącznie równość. Pole `morning: true` wymaga wszystkich kategorii bez dodatkowych warunków i tej samej miary po obu stronach.
+
+**Co mierzymy.** Dla każdego fikcyjnego właściciela wybieramy jeden telefon, pierwszy według identyfikatora, aby uniknąć wielokrotnego liczenia tych samych postojów. Starsza symulacja bez kluczy właścicieli ma po jednym telefonie na postać. Wykorzystujemy zakończone postoje z opublikowanego zbioru wizyt, z promieniem p90 do 80 m. Przyjęty limit 6 godzin ogranicza udział długich pobytów. Przypisujemy najbliższy punkt OSM w odległości poniżej 80 m. Zachowujemy parki, gastronomię oraz handel i usługi. Rejon wynika z pola środka postoju. To przybliżenie nie potwierdza wejścia, rekreacji ani celu podróży. Błędy dopasowania, niepełny katalog OSM i luki pomiarów wpływają na wyniki.
+
+**Ochrona.** Stałe tygodnie lokalne liczymy wstecz od końca ostatniego pełnego dnia wydania. Uwzględniamy pełne bloki w zakresie. Całą długość postoju zaliczamy do tygodnia rozpoczęcia. Odrzucamy kategorie z mniej niż 10 różnymi właścicielami w segmencie i tygodniu. Małe grupy demograficzne łączymy w „Pozostałe”, o ile razem osiągają próg. Przy zbyt małym ukrytym dopełnieniu pomijamy dodatkową grupę. Rzadkie podziały czasu i rejonu łączymy przed filtrowaniem, w razie potrzeby także z najmniejszą widoczną klasą. Połączony wymiar nie pasuje również do nierówności. Kolejne zapytania wybierają całe, wcześniej przygotowane klasy. Nie jest to gwarancja prywatności różnicowej. Funkcja wymaga przypiętej symulacji i nie służy analizie rzeczywistych osób.
+
+**Porównania.** Klient dopasowuje wspólne pary tygodnia i kategorii. Brak wyniku nie oznacza zera. Częstość to liczba widocznych wizyt na 100 osób z rejestru na uwzględniony tydzień. Średnia długość to suma minut podzielona przez liczbę wizyt. Popularność i profil dnia pokazują udział w widocznych wizytach, z osobną klasą dla połączonych pór. Dni pon.–pt. i weekend porównujemy wyłącznie dla par z widocznymi oboma typami dni, dzieląc częstości odpowiednio przez 5 i 2. Różnice udziałów podajemy w punktach procentowych. Zakres min.–maks. przedstawia zmienność tygodniową, nie przedział ufności.
+
+**Poranki.** Osobne zestawienie liczy pierwszy początek kwalifikującego się postoju w przedziale [06:00, 12:00) na właściciela i dzień. Tydzień wymaga 10 różnych właścicieli. Średnia obejmuje tylko poranki z takim zdarzeniem. Symulacja nie publikuje czasu snu ani pobudki.
+
+Podgląd SQL wymaga chronionych widoków jednego wydania `synthetic_activity_v1` i `synthetic_mornings_v1`. Wspólne pola to `segment_key, week_start, week_end, population_size, contributors`. Pierwszy widok dodaje `category, day_type, day_period, area, weekday_name, visits, dwell_min`, drugi `morning_count, morning_minutes` (suma lokalnych minut od północy). Wymiary połączone mają wartość SQL NULL. Do widoków mogą trafić tylko klasy po wszystkich etapach ochrony. SQL wybiera statystyki potrzebne do obliczeń w [dashboardzie](../dashboard/src/lib/activity.ts). API nie wykonuje zapytań w AWS. Widoki nie zostały wdrożone w Glue.
+
+#### Urządzenia
+
+Wersja v1 dodaje do workspace pole `dimensions` z dostępnymi rejonami i klasami ruchu. Dashboard wymaga aktualizacji API, bez zmiany formatu wydania. Grupy zapisujemy jako nazwy i drzewa warunków w `localStorage` pod kluczem `sentinel.groups.v1`. Są wspólne dla wydań w tej samej przeglądarce i pod tym samym adresem. W nazwach nie umieszczaj danych osobowych. Zmiana znaczenia pól wymaga nowej wersji. Przypięcie przechowuje tylko definicję w pamięci karty.
+
+`POST /api/v1/groups?from=1770008400000&until=1770094800000` przyjmuje tablicę jednego lub dwóch drzew. Granice pełnych godzin UTC należą do jednego wydania, koniec jest wyłączny. Przykład podglądu grupy
+
+```json
+[{"op":"AND","children":[
+  {"field":"local_hour","op":">=","value":7},
+  {"op":"OR","children":[
+    {"field":"region","op":"=","value":"Chelsea"},
+    {"field":"movement","op":"=","value":"local"}
+  ]}
+]}]
+```
+
+Dopuszczamy `=` i `<>` dla nazw rejonów i klas ruchu oraz dodatkowo `>=` i `<=` dla liczb całkowitych `local_hour` (0–23) i `iso_day` (poniedziałek 1, niedziela 7) w strefie wydania. Limit wynosi 32 KiB na żądanie, 64 węzły i 5 poziomów bloków na drzewo. Niepoprawne żądanie daje HTTP 400. Nie przyjmujemy SQL, identyfikatorów, wieku ani jednostek.
+
+[Go](../internal/population/groups.go) buduje raz rozłączne agregaty godzina × rejon × klasa. W v2 korzysta tylko z pól już objętych progiem 10. W przypiętej symulacji łączy małe rejony w „Pozostałe rejony” oddzielnie dla godziny i klasy. Każdy wynikowy koszyk musi mieć co najmniej 10 telefonów. Dopiero potem stosujemy warunki. Powtarzanie i łączenie filtrów operuje na tych samych całych koszykach. Nie publikujemy sumy sprzed ukrycia ani list członków. Jest to ochrona w obrębie wydania, bez gwarancji prywatności różnicowej.
+
+Każdy wynik zawiera `SQL` i `Series`. Podgląd SQL zakłada widok `population_groups_v1(hour_ms bigint, region varchar, movement varchar, local_hour integer, iso_day integer, devices bigint)` ograniczony do jednego wydania, wypełniony wyłącznie wierszami GroupRows. Dostęp do tego widoku musi być odseparowany od tabel źródłowych. Wdrożenie widoku w Glue i weryfikacja w Athenie pozostają otwarte. Lokalnie API ocenia warunki w Go, bez wykonania SQL. Klient czeka 250 ms, przerywa zastąpione żądanie i pamięta do 12 odpowiedzi dla drzew i przedziałów w czasie życia strony.
+
+W porównaniu obie serie wykorzystują tylko wspólne godziny UTC z klasyfikacją. API uzupełnia luki w obu szeregach przez `Total=-1`. Udział ruchu to suma telefonogodzin z przemieszczeniem ≥100 m podzielona przez sumę sklasyfikowanych telefonogodzin tej grupy. Różnicę A − B podajemy w punktach procentowych. Mapy cieplne, trend i podsumowanie korzystają z tych samych godzin. Wybór godziny nie wykonuje zapytania o grupy.
+
 ### Historia i obiekty symulacji
 
 - `GET /api/v1/tracks/1772542800000` zwraca słownik urządzeń z posortowanymi próbkami `[ms UTC, x w dm, y w dm]` oraz pierwszą próbką kolejnej godziny do interpolacji na granicy. Mapa i inspektor telefonu pobierają bieżącą godzinę i następną w zakresie. Klient odrzuca próbkę spoza końca zakresu. Interpolacja liniowa wymaga dwóch próbek odległych o najwyżej 45 sekund. Poza nimi mapa pokazuje ostatnią znaną pozycję przez najwyżej 45 sekund od pomiaru, a potem punkt znika. Każdy telefon ma własny punkt również podczas postoju. Położenie dotyczy chwili, kolor i przypisanie do pola dotyczą całej godziny. Kliknięcie punktu wybiera pola końcowe grupy.
 - Parametry `cohort=moving`, `cohort=young`, `cohort=middle` lub `cohort=older` można łączyć z ruchem, regionem, początkiem przepływu `origin`, polem, miejscem `place` i czasem. Przykład to `GET /api/v1/population?cohort=middle&movement=long`. Przedziały 18–44, 30–59 i 45–120 nakładają się. Nie tworzymy grup dla nieletnich. Widok urządzeń liczy każdy telefon, a grupy wieku i liczby różnych osób używają klucza właściciela. Po zastosowaniu filtrów właściciel w grupie wieku liczy się raz w godzinie. Wystarczy jeden pasujący telefon z przemieszczeniem netto ≥100 m. W pozostałych przypadkach wynik jest poniżej progu, jeśli choć jeden telefon ma klasyfikację, albo niepełny. Dla wieku pomijamy godzinę, jeśli którakolwiek z tych trzech niepustych kategorii liczy mniej niż 10 osób. Nie udostępniamy w tym wyniku członkostwa, GPS ani miejsc. Wspólne osoby i zasięg regionalny podajemy od 10 różnych osób w przedziale. Ukrywamy także wyniki, gdy poza grupą lub rejonem pozostałoby od 1 do 9 właścicieli z wybranego zbioru. Dla grup wieku mapa pokazuje liczbę różnych osób w całym wybranym okresie w punktach odniesienia rejonów, także gdy wynik godzinowy jest ukryty. Jedna osoba może wystąpić w kilku rejonach. Filtr `device` jest niedostępny z grupą wieku. Dane indywidualne pozostają dostępne osobno w symulacji.
 - Punkty z [wycinka OSM](../testdata/nyc/README.md) łączymy przestrzennie z historią w Go. Dla urządzenia w godzinie liczy się pierwsza obserwowana bliskość centrum POI do 80 m trwająca co najmniej 5 min, bez przerwy powyżej 45 s. Ranking mierzy telefonogodziny w pobliżu miejsca. Nie jest liczbą wejść ani potwierdzeniem relacji z obiektem. Dłuższy postój może wystąpić w kilku godzinach. Klasyfikacja pochodzi z bieżącego wycinka OSM.
-- Wykres porównuje udziały wśród sklasyfikowanych w tej samej jednostce (osoby lub telefony). Każda seria zachowuje własne luki. Tylko podsumowanie wykorzystuje wspólne godziny UTC z klasyfikacją po obu stronach. Dla pojedynczego telefonu lub różnych jednostek wyświetlamy osobne liczby. Wartość Total = −1 oznacza niedostępność. W grupie wieku nie rozróżniamy braku danych od ukrycia wyniku. W widoku prognozy wykres dotyczy wyłącznie bieżącego wyboru. Ścieżka pokazuje hierarchię sekcji, wyboru i zakładki. Historia przeglądarki przechowuje ich parametry bez wyników. Zmiana grupy na inną zastępuje wpis. Cofnięcie zachowuje bieżący okres i przypięte porównanie. Po zmianie danych OSM uruchom API ponownie. Dla wcześniejszych wydań bez historii wykonaj `make test-local`.
+- W grupie wieku nie rozróżniamy braku danych od ukrycia wyniku. W widoku prognozy wykres dotyczy wyłącznie bieżącego wyboru. Historia przeglądarki zachowuje parametry nawigacji bez wyników. Cofnięcie zachowuje okres. Po zmianie danych OSM uruchom API ponownie. Dla wcześniejszych wydań bez historii wykonaj `make test-local`.
 
 ### Interpretacja
 
