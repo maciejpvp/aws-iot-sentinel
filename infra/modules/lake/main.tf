@@ -1,3 +1,7 @@
+variable "analytics" {
+  type    = bool
+  default = false
+}
 variable "name" { type = string }
 variable "account_id" { type = string }
 
@@ -107,8 +111,8 @@ resource "aws_athena_workgroup" "dev" {
   force_destroy = true
   configuration {
     enforce_workgroup_configuration    = true
-    bytes_scanned_cutoff_per_query     = 10485760
-    publish_cloudwatch_metrics_enabled = false
+    bytes_scanned_cutoff_per_query     = var.analytics ? 2147483648 : 10485760
+    publish_cloudwatch_metrics_enabled = true
     engine_version { selected_engine_version = "Athena engine version 3" }
     result_configuration {
       expected_bucket_owner = var.account_id

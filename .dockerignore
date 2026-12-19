@@ -13,3 +13,13 @@
 !internal/*/
 !internal/*/*.go
 **/*_test.go
+
+!contracts/v1/tables.json
+!analytics/
+!analytics/sql/
+!analytics/sql/*.go
+!analytics/sql/*.sql
+!testdata/
+!testdata/nyc/
+!testdata/nyc/district.geojson
+!contracts/v1/endpoints.json

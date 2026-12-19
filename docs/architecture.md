@@ -8,7 +8,9 @@ Na tym etapie istnieje tylko konfiguracja `dev`. Każdy wdrażany moduł musi pr
 
 ## Architektura wykonania
 
-**Go + Terraform.** Jeden obraz workera obsługuje etapy clean, features i publish. Na laptopie korzysta z plików, w [AWS Batch na Fargate](https://docs.aws.amazon.com/batch/latest/userguide/fargate.html) z S3. Wspólny kod wykonuje walidację i obliczenia sekwencyjne. SQL wykorzystuje katalog Glue oraz Athenę. [Granice kodu](engineering.md), [testy](testing.md) i [moduły Terraform](terraform.md) stanowią część specyfikacji MVP.
+[Stan implementacji, pomiary, koszty i dostęp](aws-refactor.md). W dev moduł ingestion dołącza się dla podanych certyfikatów. Opcja application dołącza Step Functions, Lambda, HTTP API, Cognito i prywatną stronę w S3 za CloudFront. Użytkownik korzysta z jednej domeny. Nowe integracje przeszły walidację lokalną. Odbiór AWS jest otwarty.
+
+**Go + Terraform.** Jeden obraz workera obsługuje etapy clean, features i export. Na laptopie korzysta z plików, w [AWS Batch na Fargate](https://docs.aws.amazon.com/batch/latest/userguide/fargate.html) z S3. Wspólny kod wykonuje walidację i obliczenia sekwencyjne. SQL wykorzystuje katalog Glue oraz Athenę. [Granice kodu](engineering.md), [testy](testing.md) i [moduły Terraform](terraform.md) stanowią część specyfikacji MVP.
 
 Dobór Batch pozwala wdrożyć program Go bez utrzymywania równoległej wersji reguł w Sparku. Wymaga obrazu ECR, konfiguracji sieci, ról i limitów zadania. Weryfikujemy ten wybór pomiarem na tygodniu danych. W pierwszej wersji kontrola i zapis Clean są fazami jednego zadania, bez dodatkowego uruchomienia kontenera między nimi.
 
@@ -41,7 +43,7 @@ W pierwszym teście podstawiamy zawartość jeziora. Nie podstawiamy wyników ob
 | 4. Rekonstrukcja | Go · AWS Batch | Uporządkowane ślady, miejsca, przejazdy i epizody par |
 | 5. Agregacja | Athena | Raporty minutowe, cechy dobowe, profile, ruch w komórkach i przejścia między miejscami |
 | 6. Prognozy | Athena | Ranking celów, rozkłady populacji i porównanie z modelem bazowym |
-| 7. Publikacja | Go · AWS Batch i S3 | Dane dashboardu oraz manifest wydania |
+| 7. Publikacja | Go · Batch, Lambda i S3 | Batch zapisuje i sprawdza wycinki, manifest i indeksy. Lambda przełącza wskaźnik z warunkiem ETag. |
 | 8. Ewaluacja | Osobna rola oceny | Jakość na kolejnych dniach, opcjonalnie porównanie z etykietami syntetycznymi |
 
 [Integracja z Atheną](https://docs.aws.amazon.com/step-functions/latest/dg/connect-athena.html) i [integracja z AWS Batch](https://docs.aws.amazon.com/step-functions/latest/dg/connect-batch.html) pozwalają czekać na zakończenie zadań. Przekazywać identyfikatory i ścieżki. Ciężkie dane zostają w S3. Start ręczny dla demonstracji, docelowo harmonogram.
@@ -61,6 +63,6 @@ Zaczynamy od 7 dni dla pełnej populacji. Rejestrujemy skanowane bajty Athena, c
 
 [Publikacja](publication.md#dashboard-i-rest-api) materializuje rozłączne grupy telefonu w godzinie. Dla symulacji wykorzystuje istniejący odczyt Clean. Ścieżka agregatowa pomija profile, pary i eksport GPS. Czyta tylko partycje UTC przecinające okno treningowe i dobę raportu. Wspólny czytnik sprawdza skrót, schemat i bilans Parquet. Agregator przechowuje skrajne próbki na urządzenie i godzinę jednej partycji, następnie zachowuje tylko grupy. Ponieważ granice godzin UTC nie przecinają partycji, można materializować je niezależnie.
 
-Wyjątek dla przypiętej symulacji obejmuje współrzędne w decymetrach z całego wydania. API indeksuje je przy starcie, udostępnia godzinami i utrzymuje w pamięci. Ścieżka v2 nie tworzy historii indywidualnej.
+Wyjątek dla przypiętej symulacji obejmuje współrzędne w decymetrach z całego wydania. Lokalne API indeksuje je przy starcie. Lambda odczytuje indeks przygotowany przez Batch, udostępnia godzinami i utrzymuje w pamięci. Ścieżka v2 nie tworzy historii indywidualnej.
 
 API liczy statystyki na skompaktowanych grupach, bez skanowania GPS. Obecna implementacja przelicza okno przy publikacji i przechowuje wynik JSON w pamięci. Przy większej skali kolejnym etapem jest utrwalenie grup w Parquet ZSTD według daty UTC i wersji reguł, ponowne użycie partycji po skrócie Clean oraz odczyt przez Glue i Athenę. Zmiana partycji wymaga odtworzenia zależnych prognoz do 28 dni. Przed wdrożeniem mierzymy czas do publikacji, pamięć, bajty odczytane i p95 odpowiedzi dla filtrowanej doby.

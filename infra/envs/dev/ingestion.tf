@@ -1,0 +1,14 @@
+variable "device_certificates" {
+  type    = map(string)
+  default = {}
+}
+module "ingestion" {
+  stack   = var.stack_id
+  count   = length(var.device_certificates) > 0 ? local.full : 0
+  source  = "../../modules/ingestion"
+  name    = local.name
+  account = var.dev_target.account_id
+  region  = var.dev_target.region
+  bucket  = module.lake[0].buckets.data
+  devices = var.device_certificates
+}

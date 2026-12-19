@@ -67,3 +67,27 @@ resource "aws_iam_role_policy" "task" {
     ]
   })
 }
+
+resource "aws_iam_role_policy" "analytics" {
+  count = var.analytics ? 1 : 0
+  role  = aws_iam_role.worker["task"].name
+  name  = "analytics"
+  policy = jsonencode({ Version = "2012-10-17", Statement = [
+    {
+      Effect   = "Allow"
+      Action   = ["s3:GetObject"]
+      Resource = ["${local.data}/clean/positions/v1/*", "${local.data}/work/*/features/*", "${local.data}/work/*/sql/*", "${local.data}/work/*/published/*"]
+    },
+    {
+      Effect   = "Allow"
+      Action   = ["s3:PutObject"]
+      Resource = ["${local.data}/work/*/features/*", "${local.data}/work/*/published/*"]
+    },
+    {
+      Effect    = "Allow"
+      Action    = "s3:ListBucket"
+      Resource  = local.data
+      Condition = { StringLike = { "s3:prefix" = "work/*/sql/*" } }
+    },
+  ] })
+}

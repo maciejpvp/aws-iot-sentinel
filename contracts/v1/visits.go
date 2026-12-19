@@ -26,3 +26,12 @@ type Place struct {
 	VisitDays   int64   `parquet:"visit_days" json:"visit_days"`
 	DwellS      float64 `parquet:"dwell_s" json:"dwell_s"`
 }
+
+// Confirmation stores observed time separately from the time the decision was possible.
+type Confirmation struct {
+	VisitID     string `parquet:"visit_id"`
+	DecisionMS  *int64 `parquet:"decision_ms,optional"`
+	ConfirmedMS *int64 `parquet:"confirmed_ms,optional"`
+	LowerMS     *int64 `parquet:"lower_ms,optional"`
+	UpperMS     *int64 `parquet:"upper_ms,optional"`
+}

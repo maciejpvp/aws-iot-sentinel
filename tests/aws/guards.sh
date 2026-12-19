@@ -5,13 +5,16 @@ for script in tests/aws/*.sh; do bash -n "$script"; done
 check() {
   jq -e --arg name iot-dev-123456789012-eu-west-1-test --arg database iot_dev_123456789012_eu_west_1_test \
     --arg stack test --arg account 123456789012 --arg region eu-west-1 --arg expires 2026-03-03T07:00:00Z \
-    --arg backend iot-dev-123456789012-eu-west-1-test-truth -f tests/aws/destroy.jq >/dev/null
+    --arg backend iot-dev-123456789012-eu-west-1-test-truth --slurpfile endpoints contracts/v1/endpoints.json -f tests/aws/destroy.jq >/dev/null
 }
 plan='{"resource_changes":[{"mode":"managed","type":"aws_s3_bucket","address":"aws_s3_bucket.data",
   "change":{"actions":["delete"],"before":{"bucket":"iot-dev-123456789012-eu-west-1-test-data",
   "force_destroy":true,"tags_all":{"Project":"aws-iot-sentinel","Environment":"dev",
   "StackId":"test","ExpiresAt":"2026-03-03T07:00:00Z"}}}}]}'
 check <<<"$plan"
+fn=$(jq '.resource_changes[0] |= (.type="aws_lambda_function" | .change.before += {function_name:"iot-dev-123456789012-eu-west-1-test-population",skip_destroy:false})' <<<"$plan")
+check <<<"$fn"
+if jq '.resource_changes[0].change.before.skip_destroy=true' <<<"$fn" | check 2>/dev/null; then exit 1; fi
 for edit in '.type="aws_vpc"' '.change.actions=["create"]' '.change.before.tags_all.StackId="other"' \
   '.change.before.force_destroy=false' '.change.before.bucket="other"' \
   '.change.before.bucket="iot-dev-123456789012-eu-west-1-test-truth"' '.change.before.tags_all.ExpiresAt="another-run"'; do
@@ -41,6 +44,14 @@ aws() {
     "batch describe-compute-environments") echo '{"computeEnvironments":[]}' ;;
     "batch describe-job-definitions") echo '{"jobDefinitions":[]}' ;;
     "iam list-roles") echo '{"Roles":[]}' ;;
+    "lambda list-functions") echo '{"Functions":[]}' ;;
+    "stepfunctions list-state-machines") echo '{"stateMachines":[]}' ;;
+    "firehose list-delivery-streams") echo '{"DeliveryStreamNames":[]}' ;;
+    "iot list-topic-rules") echo '{"rules":[]}' ;;
+    "iot list-things") echo '{"things":[]}' ;;
+    "iot list-policies") echo '{"policies":[]}' ;;
+    "cloudwatch describe-alarms") echo '{"MetricAlarms":[]}' ;;
+    "apigatewayv2 get-apis"|"cognito-idp list-user-pools"|cloudfront\ list-*) echo '{}' ;;
     *) return 1 ;;
   esac
 }

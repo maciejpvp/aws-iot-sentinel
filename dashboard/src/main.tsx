@@ -1,3 +1,4 @@
+import { authenticate } from './lib/auth'
 import { createRoot } from 'react-dom/client'
 import './theme.css'
 import { Button } from './components/ui/button'
@@ -8,7 +9,7 @@ root.render(
     Wczytywanie danych…
   </main>,
 )
-import('./pages/DashboardPage')
+authenticate().then(() => import('./pages/DashboardPage'))
   .then(({ DashboardPage }) => root.render(<DashboardPage />))
   .catch(() =>
     root.render(

@@ -1,0 +1,37 @@
+mock_provider "aws" {
+  override_during = plan
+  mock_resource "aws_iam_role" {
+    defaults = { arn = "arn:aws:iam::123456789012:role/test" }
+  }
+}
+run "mqtt" {
+  command = plan
+  module { source = "../../modules/ingestion" }
+  variables {
+    stack   = "test"
+    name    = "iot-dev-test"
+    account = "123456789012"
+    region  = "eu-west-1"
+    bucket  = "iot-dev-test-data"
+    devices = { a = "arn:aws:iot:eu-west-1:123456789012:cert/${join("", [for i in range(64) : "a"])}" }
+  }
+  assert {
+    condition     = strcontains(aws_iot_topic_rule.raw.sql, "clientid() IN [\"a\"]") && one(aws_iot_topic_rule.raw.firehose).separator == "\n" && !one(aws_iot_topic_rule.raw.firehose).batch_mode && aws_kinesis_firehose_delivery_stream.raw.extended_s3_configuration[0].buffering_size == 64 && alltrue([for r in aws_iam_role.delivery : r.force_detach_policies]) && endswith(jsondecode(aws_iot_policy.device["a"].policy).Statement[1].Resource, "/phones/a/positions")
+    error_message = "Keep MQTT clients isolated and exactly one LF per record."
+  }
+}
+
+
+run "reject_shared_certificate" {
+  command = plan
+  module { source = "../../modules/ingestion" }
+  variables {
+    stack   = "test"
+    name    = "iot-dev-test"
+    account = "123456789012"
+    region  = "eu-west-1"
+    bucket  = "iot-dev-test-data"
+    devices = { for k in ["a", "b"] : k => "arn:aws:iot:eu-west-1:123456789012:cert/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }
+  }
+  expect_failures = [var.devices]
+}

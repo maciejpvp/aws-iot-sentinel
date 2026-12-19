@@ -8,7 +8,7 @@
 
 Typy Go i ich dekodery określają format [pomiaru](../contracts/v1/position.go) i [manifestu wejścia](../contracts/v1/manifest.go). Ten sam dekoder pomiaru obsługuje MQTT i pojedynczy wiersz [Raw](../internal/telemetry/raw.go). Odrzuca nieznane i powtórzone pola. Wersję pomiaru wskazuje prefiks Raw, a manifestu pole `schema_version`. Telefon nie dodaje pola wersji.
 
-[Specyfikacja 18 tabel](../contracts/v1/tables.json) definiuje kolejność kolumn, typy Glue, dopuszczalność null, jednostki, klucze logiczne i uporządkowane partycje typu string. [Przykłady](../testdata/tables.json) to niezależne wiersze bez kluczy partycji. Testy porównują ze specyfikacją przykłady oraz rzeczywisty schemat Parquet dla `clean.positions`. [Moduł lake](../infra/modules/lake/) odczytuje z tej samej specyfikacji kolumny i partycje tabeli Glue `positions`. Wspólne SELECT utworzą clean.reporting, agregaty dobowe, profile i prognozy.
+[Specyfikacja 19 tabel](../contracts/v1/tables.json) definiuje kolejność kolumn, typy Glue, dopuszczalność null, jednostki, klucze logiczne i uporządkowane partycje typu string. [Przykłady](../testdata/tables.json) to niezależne wiersze bez kluczy partycji. Testy porównują ze specyfikacją przykłady oraz rzeczywisty schemat Parquet dla `clean.positions`. [Moduł lake](../infra/modules/lake/) odczytuje z tej samej specyfikacji kolumny i partycje tabeli Glue `positions`. Wspólne SELECT utworzą clean.reporting, agregaty dobowe, profile i prognozy.
 
 Nowe pole opcjonalne wymaga testu odczytu starszego zestawu i aktualizacji konsumenta przed producentem. Zmiana typu, znaczenia, klucza lub pięciopolowego formatu Raw wymaga nowej wersji, osobnego prefiksu i planu migracji. Zachowujemy próbki poprzedniej wersji i jawnie odrzucamy nieobsługiwane wersje.
 

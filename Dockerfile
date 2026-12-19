@@ -3,6 +3,7 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download && go mod verify
 COPY cmd/worker ./cmd/worker
+COPY analytics ./analytics
 COPY configs ./configs
 COPY contracts ./contracts
 COPY internal ./internal
@@ -12,6 +13,7 @@ RUN mkdir /scratch && CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH go build -mod=
 FROM scratch
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 COPY --from=build /worker /worker
+COPY testdata/nyc/district.geojson /district.geojson
 COPY --from=build --chown=65532:65532 /scratch/ /tmp/
 USER 65532:65532
 ENTRYPOINT ["/worker"]

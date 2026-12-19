@@ -20,15 +20,6 @@ type FeaturesJob struct {
 	Rules  configs.MobilityRules
 }
 
-// Confirmation stores observed time separately from the time the decision was possible.
-type Confirmation struct {
-	VisitID     string `parquet:"visit_id"`
-	DecisionMS  *int64 `parquet:"decision_ms,optional"`
-	ConfirmedMS *int64 `parquet:"confirmed_ms,optional"`
-	LowerMS     *int64 `parquet:"lower_ms,optional"`
-	UpperMS     *int64 `parquet:"upper_ms,optional"`
-}
-
 type FeatureReport struct {
 	Visits, Trips, Routes, Encounters int
 }
@@ -91,12 +82,12 @@ func writeRows[T any](ctx context.Context, dst Destination, key string, rows []T
 	return dst.Create(ctx, key+"/part.parquet", bytes.NewReader(buf.Bytes()))
 }
 
-func decisions(s mobility.Snapshot, tracks mobility.Traces) []Confirmation {
+func decisions(s mobility.Snapshot, tracks mobility.Traces) []v1.Confirmation {
 	phones := make(map[string]string)
 	for _, v := range s.Visits {
 		phones[v.VisitID] = v.PhoneID
 	}
-	var out []Confirmation
+	var out []v1.Confirmation
 	var phone string
 	var i int
 	var known int64
@@ -106,7 +97,7 @@ func decisions(s mobility.Snapshot, tracks mobility.Traces) []Confirmation {
 			i = 0
 			known = 0
 		}
-		row := Confirmation{VisitID: e.VisitID, ConfirmedMS: e.ConfirmedMS, LowerMS: e.LowerMS, UpperMS: e.UpperMS}
+		row := v1.Confirmation{VisitID: e.VisitID, ConfirmedMS: e.ConfirmedMS, LowerMS: e.LowerMS, UpperMS: e.UpperMS}
 		if e.ConfirmedMS != nil {
 			// Freeze only the prefix known through this exit. A late prefix delays the
 			// decision instead of allowing an observation from the future to leak in.

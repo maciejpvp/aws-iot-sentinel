@@ -25,6 +25,13 @@
     "avg_accuracy_m": null,
     "max_gap_s": null
   },
+  "features.confirmations": {
+    "visit_id": "v001",
+    "decision_ms": 1772452800000,
+    "confirmed_ms": 1772452800000,
+    "lower_ms": 1772452740000,
+    "upper_ms": 1772452800000
+  },
   "features.visits": {
     "visit_id": "V901",
     "phone_id": "p017",

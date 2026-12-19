@@ -1,0 +1,82 @@
+{
+  "workspace": {
+    "endpoint": "/api/v1/workspace",
+    "method": "GET",
+    "handler": "workspace",
+    "scopes": [
+      "sentinel/analytics"
+    ],
+    "memory": 4096,
+    "timeout": 28
+  },
+  "population": {
+    "endpoint": "/api/v1/population",
+    "method": "GET",
+    "handler": "population",
+    "scopes": [
+      "sentinel/analytics"
+    ],
+    "memory": 4096,
+    "timeout": 28
+  },
+  "groups": {
+    "endpoint": "/api/v1/groups",
+    "method": "POST",
+    "handler": "groups",
+    "scopes": [
+      "sentinel/analytics"
+    ],
+    "memory": 4096,
+    "timeout": 28
+  },
+  "activity": {
+    "endpoint": "/api/v1/groups/activity",
+    "method": "POST",
+    "handler": "activity",
+    "scopes": [
+      "sentinel/devices"
+    ],
+    "memory": 4096,
+    "timeout": 28
+  },
+  "tracks": {
+    "endpoint": "/api/v1/tracks/{hour}",
+    "method": "GET",
+    "handler": "tracks",
+    "scopes": [
+      "sentinel/devices"
+    ],
+    "memory": 4096,
+    "timeout": 28
+  },
+  "device": {
+    "endpoint": "/api/v1/devices/{id}",
+    "method": "GET",
+    "handler": "device",
+    "scopes": [
+      "sentinel/devices"
+    ],
+    "memory": 4096,
+    "timeout": 28
+  },
+  "predictions": {
+    "endpoint": "/api/v1/predictions",
+    "method": "GET",
+    "handler": "predictions",
+    "scopes": [
+      "sentinel/devices"
+    ],
+    "memory": 4096,
+    "timeout": 28
+  },
+  "active": {
+    "endpoint": "/api/v1/releases/active",
+    "method": "GET",
+    "handler": "active",
+    "scopes": [
+      "sentinel/analytics"
+    ],
+    "memory": 256,
+    "timeout": 5
+  }
+}

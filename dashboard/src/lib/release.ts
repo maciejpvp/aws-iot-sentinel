@@ -1,3 +1,4 @@
+import { apiFetch } from './auth'
 import { windowFor } from './windows'
 import { lowerBound } from './selection'
 import type { Manifest, Geography, Phone, Location, Coord, Device } from './types'
@@ -62,7 +63,7 @@ export const categories: Record<string, { label: string; color: string }> = {
   partial: { label: 'Odstęp <30 min', color: '#f4b863' },
 }
 export async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
-  const res = await fetch('/api/v1/' + path, { signal })
+  const res = await apiFetch('/api/v1/' + path, { signal })
   if (!res.ok) throw Error('Release unavailable')
   return res.json()
 }

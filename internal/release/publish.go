@@ -216,6 +216,9 @@ func (e edition) table(ctx context.Context, name string) ([]record, error) {
 	var out []record
 	scanner := bufio.NewScanner(f)
 	for scanner.Scan() {
+		if len(scanner.Bytes()) == 0 {
+			continue
+		}
 		var row record
 		if json.Unmarshal(scanner.Bytes(), &row) != nil || row == nil {
 			return nil, jobs.ErrInvalid

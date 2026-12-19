@@ -11,6 +11,9 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	sql "github.com/maciejpvp/aws-iot-sentinel/analytics/sql"
+	v1 "github.com/maciejpvp/aws-iot-sentinel/contracts/v1"
 )
 
 // Local integration adapter for the Trino statement protocol. Only SQL wrappers
@@ -78,14 +81,8 @@ func sqlStage(ctx context.Context, root *os.Root, server trino) error {
 	if err := server.query(ctx, "CREATE SCHEMA IF NOT EXISTS dev.lab", nil); err != nil {
 		return err
 	}
-	var spec struct {
-		Tables map[string]struct{ Columns []struct{ Name, Type string } }
-	}
-	data, err := os.ReadFile("contracts/v1/tables.json")
+	spec, err := v1.Columns()
 	if err != nil {
-		return err
-	}
-	if err = json.Unmarshal(data, &spec); err != nil {
 		return err
 	}
 	for _, name := range []string{"positions", "visits", "places", "routes", "trips", "encounters", "confirmations"} {
@@ -94,15 +91,12 @@ func sqlStage(ctx context.Context, root *os.Root, server trino) error {
 		if name == "positions" {
 			path, table = name, "clean.positions"
 		}
-		for _, c := range spec.Tables[table].Columns {
+		for _, c := range spec[table] {
 			typ := c.Type
 			if typ == "string" {
 				typ = "varchar"
 			}
 			columns = append(columns, c.Name+" "+typ)
-		}
-		if name == "confirmations" {
-			columns = []string{"visit_id varchar, decision_ms bigint, confirmed_ms bigint, lower_ms bigint, upper_ms bigint"}
 		}
 		ddl := fmt.Sprintf("CREATE TABLE IF NOT EXISTS %s (%s) WITH (format='PARQUET', external_location='local:///%s/')", name, strings.Join(columns, ","), path)
 		if err := server.query(ctx, ddl, nil); err != nil {
@@ -112,8 +106,8 @@ func sqlStage(ctx context.Context, root *os.Root, server trino) error {
 	if err := root.MkdirAll("sql", 0700); err != nil {
 		return err
 	}
-	for _, name := range []string{"minutes", "hourly", "stays", "departures", "votes", "claims", "workplaces", "rhythm", "flows", "pair_day", "next_place", "activity", "metrics"} {
-		query, err := os.ReadFile("analytics/sql/" + name + ".sql")
+	for _, name := range sql.Order() {
+		query, err := sql.Select(name)
 		if err != nil {
 			return err
 		}

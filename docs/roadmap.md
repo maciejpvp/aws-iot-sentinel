@@ -61,7 +61,9 @@ Na razie budujemy tylko **dev**. Każda faza ma sprawdzalny wynik. Od pierwszego
 
 **Odbiór AWS odłożony.** Poniższe punkty wymagają osobnej pracy nad wdrożeniem i testów w dev. Dashboard może korzystać z lokalnego wydania.
 
-- [ ] Połączyć zadania Batch i zapytania Athena w Step Functions. Obsłużyć timeout, ponowienie, awarię i atomową publikację.
+- [x] Zdefiniować integracje Batch, Athena i Lambda w Step Functions Standard. Sprawdzić plany, izolację prób i warunkowe przełączenie S3 lokalnie.
+- [x] Przygotować moduł MQTT → Firehose, [kontrakt HTTP API](../contracts/v1/endpoints.json), Cognito i hosting SPA. Zebrać [pomiary lokalne i model kosztów](aws-refactor.md).
+- [ ] Potwierdzić w dev timeout, ponowienie, awarię i atomową publikację oraz zgodność wyników SQL z Trino.
 - [ ] Przetestować pełną analitykę z gotowego S3 Raw, następnie osobno MQTT → IoT Core → Firehose → S3 Raw.
 - [ ] Dodać alarmy i metryki wolumenu, odrzuceń, opóźnień, czasu wykonania, użycia zasobów i kosztu na milion obserwacji.
 - [ ] Zmierzyć tydzień danych, następnie po sprawdzeniu budżetu pełne 84 dni. Sprawdzić sprzątanie także po przerwanym wykonaniu.
@@ -75,7 +77,7 @@ Na razie budujemy tylko **dev**. Każda faza ma sprawdzalny wynik. Od pierwszego
 - [x] Przenieść interfejs do Reacta i TypeScriptu. Zastosować Tailwind CSS i komponenty shadcn/ui w stylistyce Laytrace. Uruchomić React przez Vite z REST API w Go i stałym układem panelu oraz mapy.
 - [x] Czytać opublikowane wycinki bez poświadczeń AWS w przeglądarce. Jeśli dojdą zasoby hostingu, objąć je tym samym cyklem usuwania dev.
 
-**Odbiór lokalny.** [Dashboard](../dashboard/) korzysta z [REST API i wydania](publication.md#dashboard-i-rest-api) wskazanym przez `out/active`. Sprawdzono przejście od strefy do telefonu i próbek GPS przez lokalny serwer. Nie dodano zasobów hostingu. Pobranie wydania z AWS i weryfikacja po usunięciu dev pozostają do sprawdzenia przy odbiorze AWS.
+**Odbiór lokalny.** [Dashboard](../dashboard/) korzysta z [REST API i wydania](publication.md#dashboard-i-rest-api) wskazanym przez `out/active`. Sprawdzono przejście od strefy do telefonu i próbek GPS przez lokalny serwer. Hosting i logowanie PKCE są zdefiniowane w opcjonalnym stosie aplikacji. Test logowania i izolacji odpowiedzi wymaga AWS. Pobranie wydania z AWS i weryfikacja po usunięciu dev pozostają do sprawdzenia przy odbiorze AWS.
 
 ## Dalszy plan · graf współobecności
 

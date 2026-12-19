@@ -34,7 +34,10 @@ Jeden moduł Go i wspólny cykl wydania. Katalog twórz dopiero wraz z pierwszym
 ```text
 AGENTS.md                   zasady obowiązujące przy kolejnych zmianach
 go.mod, go.sum              przypięta wersja Go, wersje i sumy kontrolne modułów
-cmd/worker/                 punkt wejścia etapów clean, features, publish
+cmd/worker/                 clean, features i eksport Batch
+cmd/lambda/                 bootstrap ARM64 dla HTTP API i sterowania wydaniem
+cmd/dashboard-api/          lokalny HTTP, wybór wydania i konfiguracji
+internal/dashboard/         wspólne handlery, historia, geokodowanie i indeksy
 cmd/replay/                 narzędzie lokalne do odtwarzania zdarzeń i uruchamiania etapów
 internal/telemetry/         odczyt NDJSON dekoderem kontraktu i normalizacja próbek
 internal/mobility/          reguły czasowe i przestrzenne, stan detekcji

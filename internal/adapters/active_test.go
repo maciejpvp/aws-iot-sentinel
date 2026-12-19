@@ -1,0 +1,62 @@
+package adapters
+
+import (
+	"errors"
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
+
+	"github.com/maciejpvp/aws-iot-sentinel/internal/jobs"
+)
+
+type lake struct {
+	active string
+	writes int
+}
+
+func (l *lake) Do(r *http.Request) (*http.Response, error) {
+	body := `{"as_of_ms":20,"schema_version":2}`
+	code := 200
+	if strings.HasSuffix(r.URL.Path, pointer) {
+		if r.Method == "PUT" {
+			if l.active == "" && r.Header.Get("If-None-Match") != "*" || l.active != "" && r.Header.Get("If-Match") != "v1" {
+				code = 412
+			} else {
+				raw, err := io.ReadAll(r.Body)
+				if err != nil {
+					return nil, err
+				}
+				l.active = string(raw)
+				l.writes++
+			}
+		}
+		body = l.active
+	}
+	return &http.Response{StatusCode: code, Header: http.Header{"Etag": {"v1"}}, Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
+}
+
+func TestActivation(t *testing.T) {
+	l := &lake{}
+	s := S3{Bucket: "lake", Client: s3.New(s3.Options{Region: "us-east-1", HTTPClient: l, Credentials: aws.AnonymousCredentials{}})}
+	for _, step := range []struct {
+		prefix, expected string
+		want             error
+	}{
+		{"work/a/", "", nil}, {"work/a/", "", nil}, {"work/b/", "work/x/", jobs.ErrConflict}, {"work/b/", "work/a/", nil}, {"work/b/", "work/a/", nil},
+	} {
+		if err := s.Activate(t.Context(), step.prefix, step.expected); !errors.Is(err, step.want) {
+			t.Fatal(step, err)
+		}
+	}
+	if l.writes != 2 {
+		t.Fatal(l.writes)
+	}
+	l.active = `{"prefix":"work/c/","schema_version":2,"as_of_ms":21}`
+	if !errors.Is(s.Activate(t.Context(), "work/b/", "work/c/"), jobs.ErrConflict) {
+		t.Fatal("rollback")
+	}
+}

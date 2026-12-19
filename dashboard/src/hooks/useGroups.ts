@@ -1,3 +1,4 @@
+import { apiFetch } from '../lib/auth'
 import { useEffect, useState } from 'react'
 import {
   publicPlaces,
@@ -149,7 +150,7 @@ export function useGroups(tab: string, lo: number, hi: number, filter: Filter) {
     const controller = new AbortController()
     const timer = setTimeout(async () => {
       try {
-        const res = await fetch(path, {
+        const res = await apiFetch(path, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body,

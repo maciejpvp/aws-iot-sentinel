@@ -1,6 +1,8 @@
-package main
+package dashboard
 
 import (
+	"bytes"
+	"compress/gzip"
 	"encoding/json"
 	"fmt"
 	"net/http/httptest"
@@ -31,7 +33,35 @@ func TestSimulationHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	api, err := workspace(files, true, src)
+	poi, err := os.ReadFile("testdata/nyc/poi.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := Decode(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, err := os.OpenRoot(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dir.Close()
+	cache := adapters.Files{Root: dir}
+	if err = doc.save(t.Context(), cache); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"devices.v1.gob", "aggregate.v1.gob"} {
+		stat, err := dir.Stat(key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Log(key, stat.Size())
+	}
+	doc, err = Read(t.Context(), cache, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	api, err := doc.Handler(true, src, os.Getenv("SENTINEL_SYNTHETIC_SHA256"), poi)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,6 +71,14 @@ func TestSimulationHistory(t *testing.T) {
 		api.ServeHTTP(res, httptest.NewRequest("GET", "/api/v1/"+path, nil))
 		if res.Code != 200 {
 			t.Fatal(path, res.Code)
+		}
+		var buf bytes.Buffer
+		w := gzip.NewWriter(&buf)
+		w.Write(res.Body.Bytes())
+		w.Close()
+		t.Log(path, res.Body.Len(), buf.Len())
+		if buf.Len() > 4<<20 {
+			t.Fatal("exceeds Lambda budget")
 		}
 		if err := json.NewDecoder(res.Body).Decode(dst); err != nil {
 			t.Fatal(path, err)

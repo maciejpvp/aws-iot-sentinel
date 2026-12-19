@@ -4,32 +4,13 @@
 
 ## 3.1 · Sterowanie wykonaniem
 
-Przykładowe wejście Step Functions Standard. Manifest wejścia wydania wskazuje obiekty Raw. Jedno wykonanie obsługuje całe wydanie. W pierwszej wersji start ręczny.
+Wejście Step Functions Standard wskazuje istniejący deskryptor Clean v1 w S3. Przykład przeliczenia historycznego
 
 ```json
-{
-  "run_id": "r01", "release_id": "v01", "attempt_id": "a02",
-  "input_manifest": "control/r01/input.json",
-  "rules_version": "baseline-01", "mode": "backfill",
-  "from_local_date": "2026-02-02", "until_local_date": "2026-04-27",
-  "timezone": "America/New_York", "map_mode": "gps_only"
-}
+{"job":"control/r01/duplicate-job.json","activate":false,"expected":""}
 ```
 
-```text
-sprawdź, czy istnieje kompletne wydanie o tym samym wejściu i regułach
-jeśli tak: zwróć jego manifest bez ponownego dopisywania danych
-jeśli ten sam identyfikator oznacza inne wejście: zatrzymaj wykonanie
-zarezerwuj osobny prefiks próby i sprawdź dostawę wszystkich partii
-uruchom zadanie Go clean w AWS Batch i sprawdź raport oraz partycje Glue
-uruchom zadanie Go features w porządku dni obserwacji
-zmaterializuj dzienne agregaty i profile Athena z odcięciami widoczności
-oblicz prognozy i agregaty populacji zgodnie z kontraktem predykcji
-sprawdź klucze, ciągłość wersji, referencje dowodów i brak danych truth
-uruchom zadanie Go publish, wyeksportuj wycinki do katalogu próby i zweryfikuj odczyt
-zapisz manifest wydania, a na końcu przełącz wskaźnik aktywnego wydania
-uruchom ocenę prognoz oraz opcjonalne porównanie z truth
-```
+[Przebieg i aktywacja warunkowa](aws-refactor.md) oraz [definicja Standard](../infra/modules/workflow/main.tf) opisują uruchomienie. Lambda przygotowuje plan, Batch przetwarza Clean i features. Athena materializuje zapytania po kolei. Eksport Batch wywołuje wspólny Publisher i sprawdza wyniki przed aktywacją przez Lambdę. Ewaluacja z truth pozostaje oddzielna. Lokalne pliki są względne wobec katalogu jeziora. W AWS przed published/ znajduje się work/ i identyfikator wykonania.
 
 Każdy krok przekazuje dalej status, identyfikator wykonania i lokalizację wyniku. Nie umieszczamy pełnych szeregów w stanie orkiestracji. Nieudana próba a01 nie może zostawić wierszy w lokalizacji odczytywanej przez a02. Partycje tabel wskazują tylko zaakceptowaną próbę. Błąd ewaluacji oznacza brak nowego raportu jakości, bez zmiany profilu.
 

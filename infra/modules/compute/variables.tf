@@ -20,3 +20,8 @@ variable "network" {
     assign_public_ip  = bool
   })
 }
+
+variable "analytics" {
+  type    = bool
+  default = false
+}

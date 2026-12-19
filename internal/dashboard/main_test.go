@@ -1,4 +1,4 @@
-package main
+package dashboard
 
 import (
 	"context"
@@ -13,7 +13,7 @@ import (
 func TestReleaseAPI(t *testing.T) {
 	const path = "/api/v1/releases/active"
 	var failure error
-	handler := routes(func(context.Context) (map[string]json.RawMessage, error) {
+	handler := Routes(func(context.Context) (map[string]json.RawMessage, error) {
 		return map[string]json.RawMessage{"manifest.json": json.RawMessage(`{"schema_version":1}`)}, failure
 	})
 	for _, test := range []struct {
@@ -48,10 +48,10 @@ func TestWorkspacePrivacy(t *testing.T) {
 		"manifest.json":    json.RawMessage(`{"schema_version":2,"population":"pop","timezone":"UTC","days":[{}]}`),
 		"pop":              json.RawMessage(`{"view_v1":{"Start":3600000,"End":7200000,"Groups":[{"HourMS":3600000,"Count":9,"Movement":"long"},{"HourMS":3600000,"Count":10,"Movement":"stationary","Members":["private"]}]}}`),
 	}
-	if _, err := workspace(files, true, nil); err == nil {
+	if _, err := Workspace(files, true, nil, "", nil); err == nil {
 		t.Fatal("accepted synthetic override")
 	}
-	api, err := workspace(files, false, nil)
+	api, err := Workspace(files, false, nil, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +125,7 @@ func TestAggregateAccess(t *testing.T) {
 		if pass != "" {
 			req.SetBasicAuth("sentinel", pass)
 		}
-		protected(http.NotFoundHandler(), "test-only").ServeHTTP(w, req)
+		Protected(http.NotFoundHandler(), "test-only").ServeHTTP(w, req)
 		if w.Header().Get("Cache-Control") != "no-store" {
 			t.Fatal("cacheable response")
 		}

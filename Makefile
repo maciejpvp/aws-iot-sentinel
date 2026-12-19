@@ -69,3 +69,9 @@ dashboard: check-go dashboard/node_modules/.package-lock.json
 	@test -f out/active || $(MAKE) test-local
 	go build -o bin/dashboard-api ./cmd/dashboard-api
 	bash dashboard/dev.sh
+
+.PHONY: lambda
+lambda: check-go
+	mkdir -p bin
+	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -mod=readonly -tags lambda.norpc -trimpath -o bin/bootstrap ./cmd/lambda
+	zip -j -q bin/lambda.zip bin/bootstrap testdata/nyc/poi.json

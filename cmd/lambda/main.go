@@ -1,0 +1,61 @@
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"fmt"
+	"log"
+	"os"
+	_ "time/tzdata"
+
+	"github.com/aws/aws-lambda-go/lambda"
+	"github.com/aws/aws-sdk-go-v2/config"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
+
+	v1 "github.com/maciejpvp/aws-iot-sentinel/contracts/v1"
+	"github.com/maciejpvp/aws-iot-sentinel/internal/adapters"
+	"github.com/maciejpvp/aws-iot-sentinel/internal/jobs"
+)
+
+func main() {
+	cfg, err := config.LoadDefaultConfig(context.Background(), config.WithRetryMaxAttempts(3))
+	if err != nil {
+		log.Fatal("invalid configuration")
+	}
+	store := adapters.S3{Client: s3.NewFromConfig(cfg), Bucket: os.Getenv("BUCKET")}
+	if store.Client.Options().BaseEndpoint != nil || store.Bucket == "" || cfg.Region == "" {
+		log.Fatal("invalid AWS target")
+	}
+	name := os.Getenv("HANDLER")
+	switch name {
+	case "prepare":
+		db := os.Getenv("DATABASE")
+		lambda.Start(func(ctx context.Context, in v1.WorkflowInput) (jobs.Plan, error) {
+			var id [16]byte
+			rand.Read(id[:])
+			p, err := jobs.PlanRelease(ctx, store, in, store.Bucket, db, fmt.Sprintf("%x", id))
+			if err != nil {
+				return jobs.Plan{}, jobs.ErrInvalid
+			}
+			return p, nil
+		})
+	case "activate":
+		lambda.Start(func(ctx context.Context, in struct{ Prefix, Expected string }) error {
+			if err := store.Activate(ctx, in.Prefix, in.Expected); err != nil {
+				return jobs.ErrConflict
+			}
+			return nil
+		})
+	default:
+		e, ok := v1.Endpoints()[name]
+		if !ok || name != e.Handler {
+			log.Fatal("unknown operation")
+		}
+		poi, err := os.ReadFile("poi.json")
+		if err != nil {
+			log.Fatal("missing geography")
+		}
+		a := api{endpoint: e, store: store, poi: poi}
+		lambda.Start(a.handle)
+	}
+}

@@ -22,7 +22,7 @@ caller=$(aws sts get-caller-identity --query Arn --output text)
 [[ $caller == "arn:aws:sts::$account:assumed-role/${role##*/}/"* ]] || { echo "Wrong dev identity" >&2; exit 1; }
 
 name="iot-dev-$account-$region-$stack"
-[[ $backend != "$name-data" && $backend != "$name-results" && $backend != "$name-truth" ]] || {
+[[ $backend != "$name-data" && $backend != "$name-results" && $backend != "$name-truth" && $backend != "$name-site" ]] || {
   echo "State bucket overlaps with the dev lake" >&2; exit 1
 }
 database=$(tr '-' '_' <<<"$name")

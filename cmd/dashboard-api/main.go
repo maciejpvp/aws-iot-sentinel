@@ -3,7 +3,6 @@ package main
 
 import (
 	"context"
-	"crypto/subtle"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -15,6 +14,7 @@ import (
 	"time"
 
 	"github.com/maciejpvp/aws-iot-sentinel/internal/adapters"
+	"github.com/maciejpvp/aws-iot-sentinel/internal/dashboard"
 	"github.com/maciejpvp/aws-iot-sentinel/internal/release"
 )
 
@@ -34,38 +34,6 @@ func active() (*os.Root, error) {
 	return root, nil
 }
 
-func routes(load func(context.Context) (map[string]json.RawMessage, error)) http.Handler {
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /api/v1/releases/active", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		files, err := load(r.Context())
-		if err != nil {
-			w.WriteHeader(http.StatusServiceUnavailable)
-			fmt.Fprint(w, `{"error":"release_unavailable"}`)
-			return
-		}
-		if err := json.NewEncoder(w).Encode(files); err != nil {
-			log.Print("release response interrupted")
-		}
-	})
-	return mux
-}
-
-func protected(api http.Handler, password string) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "no-store")
-		user, pass, ok := r.BasicAuth()
-		if !ok || password == "" || user != "sentinel" || subtle.ConstantTimeCompare([]byte(password), []byte(pass)) != 1 {
-			w.Header().Set("WWW-Authenticate", `Basic realm="Sentinel"`)
-			http.Error(w, "authentication required", http.StatusUnauthorized)
-			return
-		}
-		api.ServeHTTP(w, r)
-	})
-}
-
 func main() {
 	synthetic := flag.Bool("synthetic", false, "enable details only for the pinned local fixture")
 	flag.Parse()
@@ -83,15 +51,22 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	api, err := workspace(files, *synthetic, store)
+	var poi []byte
+	if *synthetic {
+		poi, err = os.ReadFile("testdata/nyc/poi.json")
+		if err != nil {
+			log.Fatal(err)
+		}
+	}
+	api, err := dashboard.Workspace(files, *synthetic, store, os.Getenv("SENTINEL_SYNTHETIC_SHA256"), poi)
 	if err != nil {
 		log.Fatal(err)
 	}
 	mux := http.NewServeMux()
 	if *synthetic {
-		mux.Handle("/api/v1/releases/active", routes(func(context.Context) (map[string]json.RawMessage, error) { return files, nil }))
+		mux.Handle("/api/v1/releases/active", dashboard.Routes(func(context.Context) (map[string]json.RawMessage, error) { return files, nil }))
 	} else {
-		api = protected(api, password)
+		api = dashboard.Protected(api, password)
 	}
 	mux.Handle("/", api)
 	srv := http.Server{Addr: "127.0.0.1:8080", Handler: mux, ReadHeaderTimeout: 5 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}

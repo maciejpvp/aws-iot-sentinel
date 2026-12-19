@@ -40,6 +40,17 @@
         { "name": "max_gap_s", "type": "double", "nullable": true, "unit": "seconds" }
       ]
     },
+    "features.confirmations": {
+      "key": ["visit_id"],
+      "partitions": ["run_id", "release_id"],
+      "columns": [
+        { "name": "visit_id", "type": "string", "nullable": false },
+        { "name": "decision_ms", "type": "bigint", "nullable": true, "unit": "unix_ms" },
+        { "name": "confirmed_ms", "type": "bigint", "nullable": true, "unit": "unix_ms" },
+        { "name": "lower_ms", "type": "bigint", "nullable": true, "unit": "unix_ms" },
+        { "name": "upper_ms", "type": "bigint", "nullable": true, "unit": "unix_ms" }
+      ]
+    },
     "features.visits": {
       "key": ["visit_id"],
       "partitions": ["run_id", "release_id"],

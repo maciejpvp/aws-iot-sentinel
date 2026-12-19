@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"regexp"
+	"strings"
 	"syscall"
 	"time"
 	_ "time/tzdata"
@@ -17,7 +19,9 @@ import (
 
 	"github.com/maciejpvp/aws-iot-sentinel/configs"
 	"github.com/maciejpvp/aws-iot-sentinel/internal/adapters"
+	"github.com/maciejpvp/aws-iot-sentinel/internal/dashboard"
 	"github.com/maciejpvp/aws-iot-sentinel/internal/jobs"
+	"github.com/maciejpvp/aws-iot-sentinel/internal/release"
 )
 
 func main() {
@@ -35,7 +39,7 @@ func main() {
 }
 
 func run() error {
-	stage := flag.String("stage", "clean", "clean or features")
+	stage := flag.String("stage", "clean", "clean, features or export")
 	date := flag.String("date", "", "local snapshot date for features")
 	prefix := flag.String("prefix", "", "immutable output attempt for features")
 	jobKey := flag.String("job", "", "relative Clean request key")
@@ -53,7 +57,7 @@ func run() error {
 		if *date != "" || *prefix != "" {
 			return jobs.ErrInvalid
 		}
-	case "features":
+	case "features", "export":
 		if *date == "" || *prefix == "" || *registerOnly || *database != "" || *table != "" {
 			return jobs.ErrInvalid
 		}
@@ -92,7 +96,27 @@ func run() error {
 		}
 		store := adapters.S3{Client: client, Bucket: *bucket}
 		job.Input, job.Output = store, store
+		if *stage == "export" {
+			if !regexp.MustCompile("^work/[0-9a-f]{32}$").MatchString(*prefix) {
+				return jobs.ErrInvalid
+			}
+			geo, err := os.ReadFile("/district.geojson")
+			if err != nil {
+				return err
+			}
+			a := adapters.Attempt{S3: store, Prefix: *prefix + "/"}
+			pub := release.Publisher{Source: a, Store: a, Rules: configs.BaselineMobility()}
+			key, err := pub.Run(ctx, *jobKey, *date, geo)
+			if err != nil {
+				return err
+			}
+			store.Prefix = a.Prefix + strings.TrimSuffix(key, "manifest.json")
+			return dashboard.Materialize(ctx, store)
+		}
 	} else {
+		if *stage == "export" {
+			return jobs.ErrInvalid
+		}
 		in, err := os.OpenRoot(*input)
 		if err != nil {
 			return err
@@ -127,6 +151,12 @@ func run() error {
 		execute = job.Committed
 	}
 	m, err := execute(ctx, *jobKey)
+	if err != nil && catalogEnabled && !*registerOnly {
+		// A previous attempt may have committed before Glue registration failed.
+		if saved, e := job.Committed(ctx, *jobKey); e == nil {
+			m, err = saved, nil
+		}
+	}
 	fmt.Printf("stage=clean run_id=%q release_id=%q attempt_id=%q raw=%d clean=%d duplicates=%d low_accuracy=%d duration=%s\n",
 		m.RunID, m.ReleaseID, m.AttemptID, m.RawRows, m.CleanRows, m.Duplicates, m.LowAccuracy, time.Since(start))
 	if err == nil {

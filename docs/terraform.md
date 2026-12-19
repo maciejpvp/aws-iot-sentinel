@@ -12,8 +12,12 @@ Terraform jest jedynym źródłem definicji infrastruktury AWS. Na razie tworzym
 | compute | Obraz ECR po digest, środowisko i kolejka Batch Fargate, definicja zadania, logi, istniejące podsieci i grupy bezpieczeństwa | Nazwa kolejki i ARN definicji, rozdzielone role wykonawcza i zadania, limity CPU, pamięci i czasu |
 | workflow (faza 5) | Step Functions Standard, role wywołań, integracje Athena i Batch, alarmy | ARN maszyny, powiązania z właściwą kolejką, obsługa błędów i zakończenie bez publikacji po awarii |
 | ingestion (faza 5) | Reguła IoT Core, uprawnienia urządzeń, Firehose, prefiks Raw i miejsce błędów | Temat, separator LF tylko w regule, bufor, brak konwersji, ograniczenie celu do Raw |
+| function | Wspólna definicja Lambdy ARM64, przypisana rola i logi | ARN, integracja, flagi usuwania |
+| api | HTTP API, trasy i uprawnienia z endpoints.json | Domena originu, autoryzacja JWT i unikalne trasy |
+| auth | Cognito, grupy, klient bez sekretu i zakresy | Issuer, client ID, domena logowania |
+| frontend | Prywatny S3, OAC, funkcja SPA i CloudFront | Domena strony, brak cache API |
 
-Zaczynamy od najmniejszego stosu umożliwiającego odczyt danych Clean. Przy pierwszym wdrożeniu zakładamy repozytorium ECR przed rejestracją zadania, publikujemy obraz i podajemy jego digest jako wejście definicji zadania. Dlatego [root dev](../infra/envs/dev/stack.tf) utrzymuje ECR w tym samym stanie co moduły lake i compute. Pierwszy plan ma `repository_only=true`, drugi dołącza oba moduły. Unikamy selektywnego apply z `-target`. Moduł wejścia MQTT można dołączyć po teście z gotowego jeziora. Nie tworzymy modułu dla każdej pojedynczej roli ani dla każdego bucketu. Konfiguracja urządzeń nie umieszcza prywatnych kluczy w stanie Terraform.
+[Opcje application oraz device_certificates i wymagane artefakty](aws-refactor.md). Zaczynamy od najmniejszego stosu umożliwiającego odczyt danych Clean. Przy pierwszym wdrożeniu zakładamy repozytorium ECR przed rejestracją zadania, publikujemy obraz i podajemy jego digest jako wejście definicji zadania. Dlatego [root dev](../infra/envs/dev/stack.tf) utrzymuje ECR w tym samym stanie co moduły lake i compute. Pierwszy plan ma `repository_only=true`, drugi dołącza oba moduły. Unikamy selektywnego apply z `-target`. Moduł wejścia MQTT można dołączyć po teście z gotowego jeziora. Nie tworzymy modułu dla każdej pojedynczej roli ani dla każdego bucketu. Konfiguracja urządzeń nie umieszcza prywatnych kluczy w stanie Terraform.
 
 ## Reguły projektowania
 
@@ -40,6 +44,10 @@ Zaczynamy od najmniejszego stosu umożliwiającego odczyt danych Clean. Przy pie
 Wdrożenie i testy integracyjne AWS mają osobne polecenie i workflow. Wyłączenie odświeżania stanu nie jest gwarancją pracy offline.
 
 ## Usuwanie dev
+
+Dla pełnej aplikacji zatrzymaj klientów MQTT, ręczne starty i ruch API. Zachowaj artefakty i parametry stosu do czasu usunięcia. [Skrypt](../tests/aws/cleanup.sh) wyłącza regułę, zatrzymuje wykonania Standard, zadania i zapytania. Usuwa robocze bazy potwierdzone udanym CREATE DATABASE we własnym workgroup. Jeśli usługa nadal zwraca aktywne wykonanie, ponów kontrolę przed destroy. Poczekaj na opróżnienie bufora Firehose. Terraform usuwa strumień przed S3, odłącza certyfikaty, usuwa polityki i Things. Certyfikaty przekazane z zewnątrz pozostają własnością wystawcy. Po teście wycofaj dedykowane certyfikaty u wystawcy.
+
+Dystrybucja ma retain_on_delete=false. Po odłączeniu originów usuń przez Terraform funkcję SPA, OAC i prywatny bucket razem z obiektami force_destroy. Trasy, integracje i uprawnienia znikają razem z API, Lambdy i logi mają skip_destroy=false. Cognito usuwa klienta, grupy, domenę i pulę z kontami dev. Backend stanu i współdzielone reguły usługowe pozostają poza stosem. Sprawdź listy API także w CloudFront, Cognito, IoT, Lambda, Firehose, CloudWatch i Step Functions. Po opóźnieniu propagacji ponów kontrolę. Samo zniknięcie wpisów ze stanu nie potwierdza sprzątania.
 
 **Każdy własny zasób dev ma być usuwalny wraz z zawartością.** Wszędzie, gdzie dany typ zasobu obsługuje `force_destroy`, ustawiamy jawnie `force_destroy = true` od pierwszego wdrożenia. Dla pozostałych typów wybieramy właściwą opcję dostawcy albo jawny krok sprzątania. Dane testowe, artefakty i logi można bezpowrotnie usunąć. Wartości wymuszające usuwanie włączamy wyłącznie dla zasobów należących do dev.
 

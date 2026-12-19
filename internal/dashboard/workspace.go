@@ -1,4 +1,4 @@
-package main
+package dashboard
 
 import (
 	"encoding/json"
@@ -8,7 +8,6 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -28,22 +27,46 @@ type phoneRef struct {
 	GPS     []release.GPSDay `json:"gps_days"`
 }
 
-func workspace(files map[string]json.RawMessage, synthetic bool, src jobs.Source) (http.Handler, error) {
+type Snapshot struct {
+	Files map[string]json.RawMessage `json:"-"`
+
+	Devices map[string]demo.Device `json:"devices"`
+	View    population.View        `json:"view_v1"`
+}
+
+func Decode(files map[string]json.RawMessage) (Snapshot, error) {
 	var m struct {
-		Hashes     map[string]string `json:"sha256"`
-		Version    int               `json:"schema_version"`
-		Input      string            `json:"input_sha256"`
-		Population string            `json:"population"`
-		Timezone   string            `json:"timezone"`
-		Days       []struct {
+		Population string `json:"population"`
+	}
+	var doc Snapshot
+	if json.Unmarshal(files["manifest.json"], &m) != nil || json.Unmarshal(files[m.Population], &doc) != nil {
+		return doc, jobs.ErrInvalid
+	}
+	doc.Files = maps.Clone(files)
+	delete(doc.Files, m.Population)
+	return doc, nil
+}
+
+func Workspace(files map[string]json.RawMessage, synthetic bool, src jobs.Source, pin string, raw []byte) (http.Handler, error) {
+	doc, err := Decode(files)
+	if err != nil {
+		return nil, err
+	}
+	return doc.Handler(synthetic, src, pin, raw)
+}
+
+func (doc Snapshot) Handler(synthetic bool, src jobs.Source, pin string, raw []byte) (http.Handler, error) {
+	files := doc.Files
+	var m struct {
+		Hashes   map[string]string `json:"sha256"`
+		Version  int               `json:"schema_version"`
+		Input    string            `json:"input_sha256"`
+		Timezone string            `json:"timezone"`
+		Days     []struct {
 			Phones []phoneRef `json:"phones"`
 		} `json:"days"`
 	}
-	var doc struct {
-		Devices map[string]demo.Device `json:"devices"`
-		View    population.View        `json:"view_v1"`
-	}
-	if json.Unmarshal(files["manifest.json"], &m) != nil || len(m.Days) == 0 || json.Unmarshal(files[m.Population], &doc) != nil || doc.View.Start <= 0 || doc.View.Start%population.Hour != 0 || doc.View.End%population.Hour != 0 || doc.View.End <= doc.View.Start || doc.View.End-doc.View.Start > 24*366*population.Hour {
+	if json.Unmarshal(files["manifest.json"], &m) != nil || len(m.Days) == 0 || doc.View.Start <= 0 || doc.View.Start%population.Hour != 0 || doc.View.End%population.Hour != 0 || doc.View.End <= doc.View.Start || doc.View.End-doc.View.Start > 24*366*population.Hour {
 		return nil, errors.New("missing population view, run make test-local")
 	}
 	zone, err := time.LoadLocation(m.Timezone)
@@ -54,6 +77,7 @@ func workspace(files map[string]json.RawMessage, synthetic bool, src jobs.Source
 	if err != nil {
 		return nil, err
 	}
+	routes := v1.Endpoints()
 	mux := http.NewServeMux()
 	devices := map[string]demo.Device{}
 	places := map[string]population.POI{}
@@ -62,7 +86,7 @@ func workspace(files map[string]json.RawMessage, synthetic bool, src jobs.Source
 	refs := map[string]phoneRef{}
 	var activity population.Activity
 	if synthetic {
-		if m.Version != 3 || !demo.Trusted(m.Input, os.Getenv("SENTINEL_SYNTHETIC_SHA256")) {
+		if m.Version != 3 || !demo.Trusted(m.Input, pin) {
 			return nil, errors.New("unrecognized synthetic input")
 		}
 		roster := doc.Devices
@@ -79,9 +103,9 @@ func workspace(files map[string]json.RawMessage, synthetic bool, src jobs.Source
 			devices[p.ID] = dev
 			refs[p.ID] = p
 		}
-		raw, err := os.ReadFile("testdata/nyc/poi.json")
+
 		var pois []population.POI
-		if err != nil || json.Unmarshal(raw, &pois) != nil || len(doc.View.Tracks) == 0 {
+		if json.Unmarshal(raw, &pois) != nil || len(doc.View.Tracks) == 0 {
 			return nil, errors.New("missing OSM or track history, run make test-local")
 		}
 		doc.View.Index = population.ContextIndex{}
@@ -109,7 +133,7 @@ func workspace(files map[string]json.RawMessage, synthetic bool, src jobs.Source
 			residents = append(residents, population.Resident{Person: person, Visits: events.Visits})
 		}
 		activity = population.NewActivity(residents, pois, doc.View.Start, doc.View.End, zone)
-		mux.HandleFunc("POST /api/v1/groups/activity", func(w http.ResponseWriter, r *http.Request) {
+		mux.HandleFunc(routes["activity"].Pattern(), func(w http.ResponseWriter, r *http.Request) {
 			var groups []population.ActivityQuery
 			from, until, ok := groupRequest(w, r, doc.View, &groups)
 			if !ok {
@@ -122,7 +146,8 @@ func workspace(files map[string]json.RawMessage, synthetic bool, src jobs.Source
 			}
 			respond(w, results)
 		})
-		mux.HandleFunc("GET /api/v1/tracks/{hour}", func(w http.ResponseWriter, r *http.Request) {
+		mux.HandleFunc(routes["predictions"].Pattern(), func(w http.ResponseWriter, r *http.Request) { respond(w, files["predictions/index.json"]) })
+		mux.HandleFunc(routes["tracks"].Pattern(), func(w http.ResponseWriter, r *http.Request) {
 			h, err := strconv.ParseInt(r.PathValue("hour"), 10, 64)
 			if err != nil || h < doc.View.Start || h >= doc.View.End || h%population.Hour != 0 {
 				http.Error(w, "invalid hour", 400)
@@ -137,7 +162,7 @@ func workspace(files map[string]json.RawMessage, synthetic bool, src jobs.Source
 			}
 			respond(w, tracks)
 		})
-		mux.HandleFunc("GET /api/v1/devices/{id}", func(w http.ResponseWriter, r *http.Request) {
+		mux.HandleFunc(routes["device"].Pattern(), func(w http.ResponseWriter, r *http.Request) {
 			ref, ok := refs[r.PathValue("id")]
 			if !ok {
 				http.NotFound(w, r)
@@ -163,18 +188,8 @@ func workspace(files map[string]json.RawMessage, synthetic bool, src jobs.Source
 			respond(w, result)
 		})
 	} else {
-		// Avoid retaining embedded synthetic data through the workspace closure.
-		files = map[string]json.RawMessage{"district.geojson": files["district.geojson"]}
-		doc.Devices = nil
-		doc.View.Tracks = nil
-		// Suppress before any user filters. Never return complementary totals or raw manifest references.
-		doc.View.Groups = slices.DeleteFunc(doc.View.Groups, func(g population.PopulationGroup) bool { return g.Count < population.Minimum })
-		for i := range doc.View.Groups {
-			g := &doc.View.Groups[i]
-			g.Members = nil
-			g.DX = 0
-			g.DY = 0
-		}
+		doc = doc.aggregate()
+		files = doc.Files
 	}
 	rows := doc.View.GroupRows(zone, synthetic)
 	regions := map[string]bool{}
@@ -183,7 +198,7 @@ func workspace(files map[string]json.RawMessage, synthetic bool, src jobs.Source
 		regions[row.Region] = true
 		movements[row.Movement] = true
 	}
-	mux.HandleFunc("POST /api/v1/groups", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc(routes["groups"].Pattern(), func(w http.ResponseWriter, r *http.Request) {
 		var groups []population.Condition
 		from, until, ok := groupRequest(w, r, doc.View, &groups)
 		if !ok {
@@ -196,7 +211,7 @@ func workspace(files map[string]json.RawMessage, synthetic bool, src jobs.Source
 		}
 		respond(w, results)
 	})
-	mux.HandleFunc("GET /api/v1/workspace", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc(routes["workspace"].Pattern(), func(w http.ResponseWriter, r *http.Request) {
 		result := map[string]any{"devices": devices, "regions": population.Regions, "start": doc.View.Start, "end": doc.View.End, "timezone": m.Timezone, "minimum": population.Minimum, "side": population.Side}
 		result["dimensions"] = map[string]any{"region": regions, "movement": movements}
 		result["geography"] = files["district.geojson"]
@@ -212,7 +227,7 @@ func workspace(files map[string]json.RawMessage, synthetic bool, src jobs.Source
 		}
 		respond(w, result)
 	})
-	mux.HandleFunc("GET /api/v1/population", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc(routes["population"].Pattern(), func(w http.ResponseWriter, r *http.Request) {
 		q, err := url.ParseQuery(r.URL.RawQuery)
 		if err != nil {
 			http.Error(w, "invalid query", 400)
@@ -284,7 +299,13 @@ func workspace(files map[string]json.RawMessage, synthetic bool, src jobs.Source
 		}
 		respond(w, result)
 	})
-	return mux, nil
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.RawQuery != "" && (r.URL.Path == "/api/v1/workspace" || r.URL.Path == "/api/v1/predictions" || strings.HasPrefix(r.URL.Path, "/api/v1/tracks/")) {
+			http.Error(w, "invalid query", 400)
+			return
+		}
+		mux.ServeHTTP(w, r)
+	}), nil
 }
 func respond(w http.ResponseWriter, value any) {
 	w.Header().Set("Content-Type", "application/json")

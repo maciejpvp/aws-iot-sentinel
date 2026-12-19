@@ -39,6 +39,8 @@ Pierwsze polecenie pobiera moduły Go i dostawcę Terraform. Powyższe polecenia
 
 ## Go i Terraform od pierwszego etapu
 
+[Architektura aplikacji dev i koszty dla 7, 30 i 90 dni](docs/aws-refactor.md) obejmują wejście MQTT, Step Functions, HTTP API, Cognito i CloudFront. Pełna aplikacja jest opcjonalna. Budują ją `make lambda` oraz `make test-dashboard`. Domyślny test AWS pozostaje małym testem Clean.
+
 Etap Clean działa na plikach oraz z adapterem S3 przez AWS SDK for Go v2. Opcjonalny test `make test-emulator` uruchamia [AWS Emulator](docs/testing.md#aws-emulator) w Dockerze. Ten sam worker w [obrazie kontenera](Dockerfile) obsługuje AWS Batch na Fargate. Po zapisie manifestu Clean wskazuje w Glue partycje zatwierdzonej próby. Athena odczytuje Parquet i zapisuje wyniki w oddzielnym buckecie.
 
 **Test płatny** wymaga [jawnej konfiguracji dev](docs/dev.md). `make test-aws` tworzy stos, uruchamia próbkę b29a, porównuje wynik z lokalnym i usuwa zasoby. `make cleanup-aws` służy do ponowienia sprzątania. Pierwszy cykl i ponowne wdrożenie pod tym samym identyfikatorem czekają na weryfikację w AWS.

@@ -1,0 +1,83 @@
+# Plan i koszt jednego wydania dev
+
+Audyt początkowy. Root dev wdrażał ECR, lake i jeden worker Clean (1 vCPU, 2 GiB, 600 s). Worker obsługiwał też features, ale rola nie czytała Clean. Trino i eksport istniały tylko w replay. API w cmd ładowało całe wydanie. Brakowało wejścia MQTT, orkiestracji, tożsamości i hostingu.
+
+Kolejność prac i bramki lokalne
+
+1. IoT i Firehose do istniejącego Raw, test planu z atrapą.
+2. Wspólna obsługa dashboardu, testy HTTP i istniejące wydanie syntetyczne.
+3. Batch dla Clean, features i ciężkiego przygotowania plików, Athena dla wspólnych SELECT, Lambda dla kontroli i przełączenia wydania. Sprawdzić izolację prób, ponowienia i plan Standard.
+4. HTTP API według kontraktu, Cognito i CloudFront. Sprawdzić artefakty Go, zakresy, grupy i kompilację Vite.
+5. Testy zgodności, lokalny replay, kontrola usuwania i aktualizacja dokumentacji. Odbiór AWS wymaga osobnej zgody.
+
+Wstępny model dla 100 osób opiera się na 13 422 903 wierszach Raw, 13 396 243 Clean (405 MiB), 218 MiB lokalnych wyników SQL i 1,5 GiB GPS w out/sentinel90 i aktywnym wydaniu. Dla krótszych okien wygenerowano odrębne próby. Nie zakładamy liniowego wzrostu przy dodaniu urządzeń, liczba par rośnie kwadratowo.
+
+## Pomiary i wybór compute
+
+Pomiary lokalne na macOS arm64, pojedynczy przebieg bez sieci. Generator `cmd/seed -days N`, 100 syntetycznych osób, ziarno 42, od 2026-01-05. Dla 90 dni użyto istniejącego jeziora z tymi parametrami. Rozmiary z du -sk, czasy etapów z binarnego workera Go, pamięć z /usr/bin/time -l (maksymalny RSS). Cztery fragmenty Clean. To różne próby, składu telefonów nie należy porównywać jeden do jednego.
+
+| Dni | Wiersze Raw → Clean | Obiekty Raw | Raw / Clean MiB | Clean s / RSS MiB | Features s / RSS MiB |
+|---:|---:|---:|---:|---:|---:|
+| 7 | 1 134 710 → 1 132 490 | 940 | 117 / 34 | 2,26 / 121 | 0,83 / 290 |
+| 30 | 4 540 033 → 4 531 037 | 4 017 | 468 / 137 | 10,59 / 134 | 3,54 / 1 033 |
+| 90 | 13 422 903 → 13 396 243 | 11 903 | 1 385 / 405 | 36,88 / 150 | 13,97 / 1 940 |
+
+Dla 90 dni narzędzie raportowało również peak memory footprint features 2,89 GiB. Osobna próba Clean trwała 33,02 s. Rozmiaru szczytowego spool na dysku nie zmierzono. Jest zależny od całego wejścia. Osobny test regresji Trino wykorzystuje inny zbiór 8 949 060 wierszy.
+
+| Etap | Decyzja | Ograniczenia i skalowanie |
+|---|---|---|
+| Plan i aktywacja | Dwie Lambdy ARM64, po 512 MiB i 45 s | Operacje na deskryptorach i wskaźniku S3, bez lokalnego dysku. Warunek ETag chroni przed wyścigiem. |
+| Clean i Glue | Batch Fargate | Niski RSS, lecz tysiące sekwencyjnych GET, zapis fragmentów do /tmp i zmienny rozmiar wejścia. Przy małym oknie Lambda jest realna. Osobne pakowanie i utrzymanie drugiego trybu Clean daje małą oszczędność bez pomiarów S3. |
+| Features | Batch Fargate | Historia w pamięci na jedno zadanie, koszt par zależy od liczby urządzeń. Bez dzielenia dnia na niezależne procesy. |
+| Agregacje, profile, prognozy | Athena engine 3 | 13 wspólnych SELECT jako CTAS, 10 eksportów UNLOAD, kolejno w izolowanej bazie. Skalowanie po stronie usługi. Limit 2 GiB na zapytanie, 900 s na krok, metryki workgroup. |
+| Eksport plików i indeksów | Batch Fargate | Wiele PUT i odczytów kontrolnych, 1,5 GiB GPS w symulacji. Worker sprawdza publikację i buduje cache. Oddzielna Lambda przełącza aktywne wydanie. |
+| API | HTTP API i osobne Lambdy | 256 MiB i 5 s dla wskaźnika, 4096 MiB i 28 s dla analizy. Indeksy ładowane raz na ciepłą instancję, ponownie po zmianie wersji lub trybu. Zmierzyć zimny start i p95. |
+
+W [wcześniejszym teście AnalyzeWeek](engineering-audit.md) mediana wyniosła 24,73 ms i 23,4 MB alokacji. Test nie obejmował transferu ani inicjalizacji API.
+
+Stos aplikacji używa tego samego obrazu i definicji Batch (1 vCPU, 8 GiB, domyślne 20 GiB dysku, timeout 3600 s, worker 55 min). Kolejka ma 1 vCPU. Kosztem zapasu dla eksportu jest nadmiar pamięci w Clean. Przy równoległych wydaniach możliwy timeout oczekiwania. Minimalny smoke zachowuje 2 GiB, 600 s i limit skanu 10 MiB. [Limity Lambda](https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html) obejmują 10 240 MB RAM i /tmp, 1800 s standardowego wywołania oraz 6 MB odpowiedzi synchronicznej. Weryfikuj dostępność w regionie dev. Długi eksport przy 60 ms na operację S3 przekroczyłby 1800 s dla 90 dni.
+
+### Szacunek USD za jeden przebieg
+
+Scenariusz referencyjny us-east-1, stawki publiczne bez darmowych limitów i rabatów. Nie jest wyceną wdrożenia w wybranym regionie. InfraLens cost-estimate nie przyjmuje tego roota Terraform jako migawki CDK/Pulumi, więc model policzono bez grafu. Porównanie dotyczy compute oraz skanów, bez kosztu przechowywania, transferu, żądań S3, ECR, sieci, Step Functions, IoT, Firehose, Cognito, CloudWatch i ruchu użytkowników.
+
+| Dni | Szacowane sekundy Batch Clean / features / eksport | Batch USD | Athena GB / USD | Batch + SQL + sterowanie USD | Alternatywa Lambda dla trzech zadań Go, bez SQL USD |
+|---:|---:|---:|---:|---:|---:|
+| 7 | 60 / 60 / 105 | 0,00475 | 0,23 / 0,00115 | 0,00592 | 0,00875 |
+| 30 | 132 / 60 / 283 | 0,01003 | 0,57 / 0,00286 | 0,01291 | 0,03013 |
+| 90 | 342 / 60 / 746 | 0,02425 | 1,70 / 0,00849 | 0,03276 | 0,08619 |
+
+- Założenia dla porównywalnego szczegółowego eksportu syntetycznego. Clean = 2 × lokalny czas + 20 ms × liczba obiektów Raw. Features = 2 × lokalny czas. Eksport = 1 s na dobę + 3 operacje po 20 ms dla 112 plików GPS na dzień i 342 innych plików. Zaokrąglenie w górę do sekundy. Rzeczywiste v2 jest mniejsze. Transfery, próby i opóźnienia wymagają pomiaru.
+- [Fargate Linux x86](https://aws.amazon.com/fargate/pricing/) dodaje w modelu 30 s startu na zadanie i minimum 60 s łącznie. Sekunda kosztuje 0,000011244 + 8 × 0,000001235 USD.
+- [Lambda ARM64](https://aws.amazon.com/lambda/pricing/) przy tym samym czasie bez startu kontenera, odpowiednio 2, 4 i 8 GB × sekundy × 0,0000133334 USD. Sterowanie zakłada dwie funkcje po 1 s i 0,5 GB. Pomijamy opłatę za żądania i dodatkowy dysk. Samo API przy 4 GB i 1 s to około 0,000053 USD compute na wywołanie. Czasy CPU na platformach mogą się różnić.
+- [Athena](https://aws.amazon.com/athena/pricing/) po 5 USD/TB. Przyjęto orientacyjnie większą z wartości 4 × rozmiar Clean i 23 × 10 MB. Skan zależy od wybranych kolumn, plików pośrednich i zaokrągleń każdego zapytania. Po autoryzacji dev zastąpić założenia DataScannedInBytes i czasami zadań. Limit workgroup działa na zapytanie i nie stanowi limitu rachunku.
+
+## Przebieg w dev
+
+Budowa lokalna wymaga `make lambda` i `make test-dashboard`. W pierwszej fazie istnieje tylko ECR. W drugiej ustawienie `application=true` po dostarczeniu digestu dołącza aplikację. Pusta mapa `device_certificates` pomija MQTT. Kluczem mapy jest phone_id, wartością ARN odrębnego, aktywnego certyfikatu testowego w tym samym koncie i regionie. Certyfikaty i klucze prywatne pozostają poza stanem aplikacji. Używać certyfikatów bez innych polityk i unikalnych klientów w koncie. W IoT Core client ID i drugi segment tematu muszą odpowiadać phone_id. Reguła ogranicza listę klientów według mapy. Przy większej flocie sprawdzić długość SQL reguły.
+
+Firehose zapisuje nieskompresowany NDJSON pod raw/positions/v1/ingest_date=YYYY-MM-DD/mqtt/. Reguła dodaje LF. Błędy akcji trafiają do errors/iot/, prefiks błędów Firehose to errors/firehose/. Alarmy monitorują Failure, DeliveryToS3.DataFreshness i ExecutionsFailed. Niedostępny bucket wymaga interwencji, prefiks błędów nie zastępuje dostawy. Alarmy nie mają odbiorcy SNS.
+
+Start ręczny z zamkniętym [manifestem Raw](pipeline.md) i deskryptorem Clean. Dla MQTT przygotować manifest source=mqtt z kluczami, SHA-256 i available_ms z LastModified. Bufor dostawy nie wyznacza granicy dnia pomiaru. Zamknięcie listy obiektów jest jawne, bez automatycznego wyzwalania na pojedynczy PUT. Przykład wejścia maszyny dla gotowego testu
+
+```json
+{"job":"control/r01/duplicate-job.json","activate":true,"expected":""}
+```
+
+Pierwszy zapis wymaga braku wskaźnika. Dla kolejnego podaj w expected prefiks odczytany z aktywnego wydania. Starsze odcięcie jest odrzucane. Dla historii użyj activate=false. Nazwa wykonania Standard powinna być stała dla ponowienia tego samego startu. Nowe wykonanie otrzymuje losowy identyfikator work/ i bazę Glue. Clean po zatwierdzeniu można ponownie zarejestrować. Po przerwaniu przed zatwierdzeniem należy podać nowy attempt_id, a po zmianie wejścia nowy release_id. Nigdy nie zmieniaj deskryptora uruchomionego zadania. W SQL podstawiane są wyłącznie sprawdzone identyfikatory i nazwy zarządzane przez stos. [UNLOAD JSON](https://docs.aws.amazon.com/athena/latest/ug/unload.html) zapisuje części gzip w S3. Aktywacja następuje dopiero po odczycie kontrolnym i materializacji. Usunięcie bazy roboczej nie usuwa plików S3.
+
+### API i tożsamość
+
+[HTTP API i REST API](https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-vs-rest.html) obsługują wymagany model. HTTP API obsługuje integracje Lambda i [autoryzator JWT](https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-jwt-authorizer.html) przy prostszej konfiguracji i niższej cenie żądania. Funkcje REST API takie jak plany użycia, walidacja modeli przez bramę czy bezpośrednia integracja WAF nie są wymagane. Parametry i uprawnienia sprawdza także Go.
+
+Cognito dopuszcza konta zakładane przez administratora. SPA pobiera publiczne auth.json, używa [Authorization Code i PKCE S256](https://docs.aws.amazon.com/cognito/latest/developerguide/using-pkce-in-authorization-code.html), weryfikuje state i trzyma access token w pamięci. Lokalny Vite zachowuje poprzednie logowanie. HTTP API nie udostępnia SQL. Długie zapytania są częścią asynchronicznego wydania. CloudFront stosuje OAC, HTTPS, cache dla assets, brak cache dla API i przepisuje trasy SPA wyłącznie dla originu strony.
+
+[Kontrakt tras](../contracts/v1/endpoints.json) jest osadzony w jednym bootstrapie ARM64. HANDLER wybiera operację osobnej funkcji. CI sprawdza rejestrację tras w Go i plan pełnego stosu z artefaktami. Nazwa handlera jest kluczem for_each. Zachowuj klucz przy zmianach limitów.
+
+| Trasy pod /api/v1 | Warunek | Wynik |
+|---|---|---|
+| GET workspace, GET population, POST groups | sentinel/analytics i grupa analysts lub devices | Metadane, rozkłady z prognozą, ocena warunków. Szczegóły tylko z dodatkowym dostępem urządzeń. |
+| GET releases/active | jak wyżej | AWS zwraca prefix, as_of_ms, schema_version. Lokalna trasa symulacji nadal zwraca pełny pakiet. Dashboard czyta workspace. |
+| GET devices/{id}, GET tracks/{hour}, POST groups/activity, GET predictions | sentinel/devices oraz grupa devices, przypięta symulacja v3 | Historia z GPS, godzina mapy, tygodniowe statystyki, indeks prognoz i metryk. |
+
+Zachowano [formaty i przykłady dashboardu](publication.md). W AWS pola zapytań mają limit 8192 bajtów, ciało grup 32 KiB. Odpowiedź po gzip maksymalnie 4 MiB przed Base64, powyżej HTTP 413. Błędy handlera mają pole error. Przy 90 dniach zmierzono gzip workspace 827 313 B, population dla tygodnia 404 917 B i pełnej historii jednego urządzenia 1 626 114 B. Prywatne indeksy Go v1 mają 226 157 471 B oraz 3 078 075 B dla agregatów. Drugi usuwa członków, wektory, małe grupy, GPS i referencje przed zapisaniem. Cache ma limit 512 MiB i wymaga zgodnych wersji workera i Lambdy. Nie jest publicznym formatem wymiany. Zmiany niezgodne wymagają nowej wersji klucza i ponownej materializacji. Nowa tabela features.confirmations rozszerza katalog v1 bez zmiany formatu Parquet. Konsumenci sprawdzający liczbę tabel muszą przyjąć 19 pozycji.

@@ -40,11 +40,13 @@ data "aws_security_group" "dev" {
 module "lake" {
   count      = local.full
   source     = "../../modules/lake"
+  analytics  = var.application
   name       = local.name
   account_id = var.dev_target.account_id
 }
 
 module "compute" {
+  analytics    = var.application
   count        = local.full
   source       = "../../modules/compute"
   name         = local.name

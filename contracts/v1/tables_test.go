@@ -38,7 +38,7 @@ func TestTableContracts(t *testing.T) {
 	if err := json.Unmarshal(readFile(t, "../../testdata/tables.json"), &examples); err != nil {
 		t.Fatal(err)
 	}
-	if spec.Version != 1 || spec.PartitionType != "string" || len(spec.Tables) != 18 || len(examples) != len(spec.Tables) {
+	if spec.Version != 1 || spec.PartitionType != "string" || len(spec.Tables) != 19 || len(examples) != len(spec.Tables) {
 		t.Fatal("expected v1 catalog and an example per table")
 	}
 	for name, schema := range spec.Tables {
@@ -140,7 +140,7 @@ func TestFeatureParquetSchemas(t *testing.T) {
 		t.Fatal(err)
 	}
 	types := map[string]string{"bigint": "INT(64,true)", "string": "STRING", "double": "DOUBLE", "boolean": "BOOLEAN", "date": "DATE"}
-	for name, row := range map[string]any{"features.visits": Visit{}, "features.places": Place{}, "features.trips": Trip{}, "features.routes": Route{}, "features.encounters": Encounter{}} {
+	for name, row := range map[string]any{"features.confirmations": Confirmation{}, "features.visits": Visit{}, "features.places": Place{}, "features.trips": Trip{}, "features.routes": Route{}, "features.encounters": Encounter{}} {
 		columns := spec.Tables[name].Columns
 		fields := parquet.SchemaOf(row).Fields()
 		if len(columns) != len(fields) {
