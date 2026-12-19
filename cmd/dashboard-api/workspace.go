@@ -47,6 +47,10 @@ func workspace(files map[string]json.RawMessage, synthetic bool, src jobs.Source
 	if err != nil {
 		return nil, err
 	}
+	geo, err := newGeocoder(files["district.geojson"])
+	if err != nil {
+		return nil, err
+	}
 	mux := http.NewServeMux()
 	devices := map[string]demo.Device{}
 	places := map[string]population.POI{}
@@ -78,6 +82,9 @@ func workspace(files map[string]json.RawMessage, synthetic bool, src jobs.Source
 		}
 		doc.View.Index = population.ContextIndex{}
 		places = doc.View.Enrich(pois)
+		for _, p := range pois {
+			geo.landmarks = append(geo.landmarks, landmark{project(p.Lon, p.Lat), p})
+		}
 		mux.HandleFunc("GET /api/v1/tracks/{hour}", func(w http.ResponseWriter, r *http.Request) {
 			h, err := strconv.ParseInt(r.PathValue("hour"), 10, 64)
 			if err != nil || h < doc.View.Start || h >= doc.View.End || h%population.Hour != 0 {
@@ -110,7 +117,7 @@ func workspace(files map[string]json.RawMessage, synthetic bool, src jobs.Source
 				http.Error(w, "unavailable GPS partition", 503)
 				return
 			}
-			result, err := deviceHistory(files, ref, from, until, zone)
+			result, err := deviceHistory(files, ref, from, until, zone, geo)
 			if err != nil {
 				http.Error(w, "invalid device history", 500)
 				return
@@ -204,7 +211,19 @@ func workspace(files map[string]json.RawMessage, synthetic bool, src jobs.Source
 			}
 			f.Cells = append(f.Cells, population.Location{X: x, Y: y})
 		}
-		respond(w, doc.View.Analyze(f, zone))
+		result := doc.View.Analyze(f, zone)
+		if !synthetic {
+			for _, d := range result.Distribution {
+				for _, rows := range [][]population.Cluster{d.Cells, d.Clusters} {
+					for i, c := range rows {
+						if len(c.Cells) == 1 {
+							rows[i].Area = geo.reverse(point{c.X, c.Y}, population.Side).Name
+						}
+					}
+				}
+			}
+		}
+		respond(w, result)
 	})
 	return mux, nil
 }

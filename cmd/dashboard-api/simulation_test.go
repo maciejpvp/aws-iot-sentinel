@@ -82,14 +82,18 @@ func TestSimulationHistory(t *testing.T) {
 		t.Fatal("missing demographic comparison")
 	}
 	var device struct {
-		Points []release.GPSPoint
-		Events struct {
+		Profile struct{ Labels map[string]label }
+		Points  []release.GPSPoint
+		Events  struct {
 			Trips     []trip
 			Recurring []recurring
 		}
 		Evidence []evidence
 	}
 	get("devices/p001", &device)
+	if device.Profile.Labels["M1"].Name == "" {
+		t.Fatal("missing geographic label")
+	}
 	if len(device.Points) == 0 || len(device.Events.Trips) == 0 || len(device.Events.Recurring) == 0 || len(device.Evidence) == 0 {
 		t.Fatal("empty device history")
 	}

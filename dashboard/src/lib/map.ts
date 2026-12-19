@@ -1,10 +1,10 @@
+import { placeName } from './places'
 import {
   geography,
   meters,
   landmarks,
   coords,
   time,
-  placeLabel,
   categories,
   manifest,
   places,
@@ -263,7 +263,7 @@ export function drawLayer(
         label:
           n +
           ' tel. · ' +
-          (!manifest ? 'agregat' : actual ? 'GPS' : lastKnown ? 'ostatni GPS' : 'interpolacja') +
+          (!manifest ? (c.Area ? '≈ ' + c.Area : 'agregat') : actual ? 'GPS' : lastKnown ? 'ostatni GPS' : 'interpolacja') +
           ' · wybierz pola końca godziny',
       })
     }
@@ -316,7 +316,7 @@ export function drawLayer(
   for (const v of p.profile.places) {
     const [x, y] = project(coords(v))
     circle(x, y, Math.max(7, 35 * scale), mint + '1f', mint, 1.5)
-    badge(placeLabel(p.profile, v.place_id), x, y + 26, mint)
+    badge(placeName(p.profile, v.place_id), x, y + 26, mint)
   }
   if (review || z > 6) {
     const points = review ? trace : trace.slice(lowerBound(trace, now - 150000), lowerBound(trace, Math.floor(now + 150000) + 1))

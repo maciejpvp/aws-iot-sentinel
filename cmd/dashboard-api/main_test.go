@@ -44,8 +44,9 @@ func TestReleaseAPI(t *testing.T) {
 
 func TestWorkspacePrivacy(t *testing.T) {
 	files := map[string]json.RawMessage{
-		"manifest.json": json.RawMessage(`{"schema_version":2,"population":"pop","timezone":"UTC","days":[{}]}`),
-		"pop":           json.RawMessage(`{"view_v1":{"Start":3600000,"End":7200000,"Groups":[{"HourMS":3600000,"Count":9,"Movement":"long"},{"HourMS":3600000,"Count":10,"Movement":"stationary","Members":["private"]}]}}`),
+		"district.geojson": json.RawMessage(`{"features":[{"properties":{"kind":"street","name":"Example Avenue"},"geometry":{"coordinates":[[-73.99,40.751],[-73.98,40.751]]}}]}`),
+		"manifest.json":    json.RawMessage(`{"schema_version":2,"population":"pop","timezone":"UTC","days":[{}]}`),
+		"pop":              json.RawMessage(`{"view_v1":{"Start":3600000,"End":7200000,"Groups":[{"HourMS":3600000,"Count":9,"Movement":"long"},{"HourMS":3600000,"Count":10,"Movement":"stationary","Members":["private"]}]}}`),
 	}
 	if _, err := workspace(files, true, nil); err == nil {
 		t.Fatal("accepted synthetic override")
@@ -65,9 +66,20 @@ func TestWorkspacePrivacy(t *testing.T) {
 			t.Fatal(path, w.Code)
 		}
 		if strings.HasPrefix(path, "population") && status == 200 {
-			var a struct{ Series []struct{ Total int } }
+			var a struct {
+				Series       []struct{ Total int }
+				Distribution []struct{ Cells, Clusters []struct{ Area string } }
+			}
 			if json.Unmarshal(w.Body.Bytes(), &a) != nil || len(a.Series) != 1 || a.Series[0].Total != map[string]int{"population": 10}[path] {
 				t.Fatal(path)
+			}
+			d := a.Distribution[0]
+			if path == "population" {
+				if len(d.Cells) != 1 || len(d.Clusters) != 1 || d.Cells[0].Area != "Example Avenue" || d.Clusters[0].Area != d.Cells[0].Area {
+					t.Fatal("missing aggregate geography")
+				}
+			} else if len(d.Cells)+len(d.Clusters) != 0 {
+				t.Fatal("suppressed cell exposed")
 			}
 		}
 	}

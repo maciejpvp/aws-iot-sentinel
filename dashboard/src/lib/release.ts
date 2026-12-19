@@ -1,6 +1,6 @@
 import { windowFor } from './windows'
 import { lowerBound } from './selection'
-import type { Manifest, Geography, Phone, Profile, Location, Coord, Device } from './types'
+import type { Manifest, Geography, Phone, Location, Coord, Device } from './types'
 export type Filter = {
   origin?: string
   cohort?: string
@@ -11,6 +11,7 @@ export type Filter = {
   cells?: string[]
 }
 export type Cluster = {
+  Area?: string
   Cells: string[]
   Counts: Record<string, number>
   Total: number
@@ -65,7 +66,7 @@ export async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
   if (!res.ok) throw Error('Release unavailable')
   return res.json()
 }
-export function analyze(f: Filter, range?: [number, number]) {
+export function analyze(f: Filter, range?: [number, number], signal?: AbortSignal) {
   const q = new URLSearchParams()
   if (range) {
     q.set('from', String(hours[range[0]]))
@@ -75,7 +76,7 @@ export function analyze(f: Filter, range?: [number, number]) {
   if (f.region) q.set('region', f.region)
   if (f.movement) q.set('movement', f.movement)
   f.cells?.forEach((c) => q.append('cell', c))
-  return get<Analysis>('population?' + q)
+  return get<Analysis>('population?' + q, signal)
 }
 export const workspace = await get<{
   companions?: Record<string, string>
@@ -104,9 +105,9 @@ export const geography = workspace.geography ?? { features: [] }
 export const manifest = workspace.manifest
 export const day = manifest?.days.at(-1)
 export const phones: Device[] = Object.values(workspace.devices).map((p) => ({ id: p.ID, owner: p.Owner }))
-export async function inspect(device: Device, [lo, hi]: [number, number]): Promise<Phone> {
+export async function inspect(device: Device, [lo, hi]: [number, number], signal?: AbortSignal): Promise<Phone> {
   const result = await get<Pick<Phone, 'profile' | 'events' | 'points' | 'evidence'>>(
-    'devices/' + encodeURIComponent(device.id) + '?from=' + hours[lo] + '&until=' + (hours[hi] + hour),
+    'devices/' + encodeURIComponent(device.id) + '?from=' + hours[lo] + '&until=' + (hours[hi] + hour), signal,
   )
   result.events.trips.sort((a, b) => a.start_ms - b.start_ms)
   return { ...device, ...result }
@@ -130,18 +131,6 @@ function formatBoundary(t: number) {
 const boundaries = [...hours, end].map(formatBoundary)
 export const boundary = (t: number) => boundaries[(t - start) / hour]
 export const period = (slot: number) => boundary(hours[slot]) + ' – ' + boundary(hours[slot] + hour)
-export const placeName = (p: Profile, id: string) =>
-  !id
-    ? 'otwarta wizyta'
-    : id === p.home?.place_id && p.home.status === 'stable'
-      ? 'Dom?'
-      : id === p.work?.place_id && p.work.status === 'stable'
-        ? 'Praca?'
-        : id
-export function placeLabel(profile: Profile, id: string) {
-  const name = placeName(profile, id)
-  return !id || name === id ? name : name + ' · ' + id
-}
 export const landmarks = workspace.regions.map(({ Name, Lon, Lat }): [string, number, number] => [
   Name,
   Lon,

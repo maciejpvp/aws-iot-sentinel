@@ -6,6 +6,7 @@ import (
 )
 
 type Cluster struct {
+	Area                  string
 	Cells                 []string
 	Counts                map[string]int
 	Total                 int
@@ -75,7 +76,7 @@ func distribution(groups []*PopulationGroup, spatial bool, regions map[Location]
 			}
 			delete(cells, l)
 			id := fmt.Sprintf("%d:%d", l.X, l.Y)
-			cell := Cluster{Cells: []string{id}}
+			cell := Cluster{Area: regions[l], Cells: []string{id}}
 			cluster.Cells = append(cluster.Cells, id)
 			for _, r := range rows {
 				cell.add(r)
@@ -93,6 +94,7 @@ func distribution(groups []*PopulationGroup, spatial bool, regions map[Location]
 			}
 		}
 		cluster.finish()
+		cluster.Area = Cell(cluster.X, cluster.Y).Region()
 		d.Clusters = append(d.Clusters, cluster)
 	}
 	slices.SortStableFunc(d.Clusters, func(a, b Cluster) int { return b.Total - a.Total })

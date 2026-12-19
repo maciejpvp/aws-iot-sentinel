@@ -27,7 +27,7 @@ type recurring struct {
 	First               int64
 }
 
-func deviceHistory(files map[string]json.RawMessage, ref phoneRef, from, until int64, zone *time.Location) (map[string]any, error) {
+func deviceHistory(files map[string]json.RawMessage, ref phoneRef, from, until int64, zone *time.Location, geo *geocoder) (map[string]any, error) {
 	var profile struct {
 		Path        string           `json:"evidence_path"`
 		Places      []map[string]any `json:"places"`
@@ -145,6 +145,32 @@ func deviceHistory(files map[string]json.RawMessage, ref phoneRef, from, until i
 			items = append(items, e)
 		}
 	}
+	predictions := slices.DeleteFunc(profile.Predictions, func(p map[string]any) bool {
+		ms, _ := p["decision_ms"].(float64)
+		return int64(ms) < from || int64(ms) >= until
+	})
+	labels := map[string]label{}
+	for _, p := range predictions {
+		if id, ok := p["candidate_id"].(string); ok {
+			labels[id] = label{}
+		}
+	}
+	for _, p := range profile.Places {
+		id, _ := p["place_id"].(string)
+		_, predicted := labels[id]
+		if !active[id] && !predicted {
+			continue
+		}
+		lon, xok := p["lon_deg"].(float64)
+		lat, yok := p["lat_deg"].(float64)
+		radius, ok := p["radius_p90_m"].(float64)
+		if !ok {
+			radius = -1
+		}
+		if xok && yok && lon >= -74.045 && lon <= -73.925 && lat >= 40.712 && lat <= 40.797 {
+			labels[id] = geo.reverse(project(lon, lat), radius)
+		}
+	}
 	places := slices.DeleteFunc(profile.Places, func(p map[string]any) bool { id, _ := p["place_id"].(string); return !active[id] })
 	for _, p := range places {
 		id, _ := p["place_id"].(string)
@@ -153,12 +179,8 @@ func deviceHistory(files map[string]json.RawMessage, ref phoneRef, from, until i
 			p["visit_days"], p["dwell_s"] = t.VisitDays, t.DwellS
 		}
 	}
-	predictions := slices.DeleteFunc(profile.Predictions, func(p map[string]any) bool {
-		ms, _ := p["decision_ms"].(float64)
-		return int64(ms) < from || int64(ms) >= until
-	})
 	return map[string]any{
-		"profile":  map[string]any{"places": places, "home": profile.Home, "work": profile.Work, "predictions": predictions},
+		"profile":  map[string]any{"labels": labels, "places": places, "home": profile.Home, "work": profile.Work, "predictions": predictions},
 		"events":   map[string]any{"trips": trips, "pairs": together, "encounters": encounters, "recurring": repeats},
 		"evidence": items,
 	}, nil

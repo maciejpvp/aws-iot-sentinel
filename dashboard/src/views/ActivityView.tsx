@@ -1,9 +1,10 @@
-import { useLayoutEffect, useRef } from 'react'
+import { useMemo, useLayoutEffect, useRef, useState } from 'react'
 import {
   ArrowUpRight,
   MapPin,
   Users,
-  Activity,
+  Clock3,
+  type LucideIcon,
   Layers,
   MapPinned,
   ChevronRight,
@@ -14,6 +15,7 @@ import {
 } from 'lucide-react'
 import {
   boundary,
+  landmarks,
   categories,
   number,
   pct,
@@ -27,17 +29,19 @@ import {
   type Filter,
 } from '../lib/release'
 import type { Dashboard } from '../hooks/useDashboard'
-import { Row, Stat } from '../components/Details'
+import { PlaceIcon, Row, Stat } from '../components/Details'
 import { label } from '../components/Relations'
-import { drawBase, viewport } from '../lib/map'
+import { drawBase, viewport, initial } from '../lib/map'
 import type { ReactNode } from 'react'
 type Props = { d: Dashboard }
 export const ranked = (counts: Record<string, number>) => Object.entries(counts).sort((a, b) => b[1] - a[1])
 export function Card({
   title,
+  icon: Icon,
   action,
   children,
 }: {
+  icon?: LucideIcon
   title: string
   action?: ReactNode
   children: ReactNode
@@ -45,7 +49,9 @@ export function Card({
   return (
     <section className="card">
       <h2 className="between">
-        {title}
+        <span className="flex items-center gap-2">
+          {Icon && <Icon size={16} />} {title}
+        </span>
         {action}
       </h2>
       {children}
@@ -62,72 +68,42 @@ export function Jump({ onClick, children }: { onClick: () => void; children: Rea
 }
 export function Metrics({ d }: Props) {
   const { sampleNow: s, dist } = d
+  const available = useMemo(() => d.series.filter((v) => v.Total >= 0).length, [d.series])
   const metrics = [
-    ['Telefony', s.Total, Users, 'var(--color-primary)', 'people', d.series.map((v) => v.Total)],
-    ['Netto ≥100 m', s.Moving, Activity, '#40cbb0', 'groups', d.series.map((v) => v.Moving)],
-    [
-      'Aktywne rejony',
-      Object.keys(dist.Areas).length,
-      MapPinned,
-      '#b092fc',
-      'places',
-      d.data.Distribution.slice(d.lo, d.hi + 1).map((v) => Object.keys(v.Areas).length),
-    ],
-    [
-      'Skupiska',
-      dist.Clusters.length,
-      Layers,
-      '#efb76a',
-      'map',
-      d.data.Distribution.slice(d.lo, d.hi + 1).map((v) => v.Clusters.length),
-    ],
+    ['Telefony z pomiarem', s.Total, Users, 'var(--color-primary)', 'people'],
+    ['Rejony z pomiarem', Object.keys(dist.Areas).length, MapPinned, 'var(--geo)', 'places'],
+    ['Skupiska', dist.Clusters.length, Layers, 'var(--geo)', 'map'],
+    ['Dostępne godziny', available, Clock3, 'var(--color-primary)', 'groups'],
   ] as const
   return (
     <div className="metrics">
-      {metrics.map(([name, value, Icon, color, target, values], i) => {
-        const peak = Math.max(1, ...values)
-        const line = values
-          .map((n, j) =>
-            [(j * 100) / Math.max(1, values.length - 1), 26 - (23 * Math.max(0, n)) / peak].join(','),
-          )
-          .join(' ')
-        return (
-          <button
-            key={name}
-            className="card"
-            onClick={() => d.navigate(!manifest && i === 0 ? 'groups' : target)}
-          >
-            <span className="flex items-center gap-2 subtle">
-              <Icon size={16} color={color} />
-              {name}
+      {metrics.map(([name, value, Icon, color, target], i) => (
+        <button
+          key={name}
+          className="card"
+          onClick={() => {
+            d.navigate(!manifest && i === 0 ? 'groups' : target)
+            if (i === 3) d.setTab('Rytm')
+          }}
+        >
+          <span className="flex items-center gap-2 subtle">
+            <Icon size={16} color={color} />
+            {name}
+          </span>
+          <div className="mt-2">
+            <strong key={value} className="reveal">
+              {s.Total < 0 && i !== 3 ? '—' : number(value)}
+            </strong>
+            <span className="subtle ml-2">
+              {i === 3
+                ? '/ ' + d.series.length
+                : i === 0 && phones.length && !Object.values(d.filter).some(Boolean)
+                  ? '/ ' + phones.length
+                  : ''}
             </span>
-            <div className="between mt-2">
-              <strong>{s.Total < 0 || (i === 1 && !s.Classified) ? '—' : number(value)}</strong>
-              {i === 0 && phones.length > 0 && !Object.values(d.filter).some(Boolean) ? (
-                <span className="text-sm subtle">/ {phones.length}</span>
-              ) : (
-                <svg style={{ visibility: d.series.some((v) => v.Total < 0 || (i === 1 && !v.Classified)) ? 'hidden' : 'visible' }} viewBox="0 0 100 30" className="w-[53%] h-8" preserveAspectRatio="none" aria-hidden>
-                  <defs>
-                    <linearGradient id={'fill' + i} x2="0" y2="1">
-                      <stop stopColor={color} stopOpacity=".35" />
-                      <stop offset="1" stopColor={color} stopOpacity="0" />
-                    </linearGradient>
-                  </defs>
-                  <polygon points={'0,30 ' + line + ' 100,30'} fill={'url(#fill' + i + ')'} />
-                  <polyline
-                    points={line}
-                    stroke={color}
-                    strokeWidth="1.6"
-                    strokeLinejoin="round"
-                    fill="none"
-                    vectorEffect="non-scaling-stroke"
-                  />
-                </svg>
-              )}
-            </div>
-          </button>
-        )
-      })}
+          </div>
+        </button>
+      ))}
     </div>
   )
 }
@@ -194,7 +170,10 @@ export function Movement({ d }: Props) {
           ))}
         </div>
       </div>
-      <p className="subtle text-[11px]">¹ Wśród sklasyfikowanych. Pierścień obejmuje wszystkie telefony. Odległość między skrajnymi pomiarami GPS nie określa długości trasy ani czasu aktywności.</p>
+      <p className="subtle text-[11px]">
+        ¹ Wśród sklasyfikowanych. Pierścień obejmuje wszystkie telefony. Odległość między skrajnymi pomiarami
+        GPS nie określa długości trasy ani czasu aktywności.
+      </p>
     </Card>
   )
 }
@@ -218,14 +197,17 @@ export function Bars({ rows, select }: { rows: [string, number][]; select: (key:
 export function Regions({ d, all = false }: Props & { all?: boolean }) {
   return (
     <Card
-      title={d.restricted ? 'Osoby · okres' : 'Telefony · godzina'}
+      icon={MapPin}
+      title={d.restricted ? 'Osoby według rejonu' : 'Telefony według rejonu'}
       action={!all && <Jump onClick={() => d.navigate('places')}>Wszystkie</Jump>}
     >
-      <p className="subtle text-[11px]">Rejon przybliżony według najbliższego punktu odniesienia.</p>
+      <p className="subtle text-[11px]">
+        {d.restricted ? 'Wybrany okres · osoby mogą się powtarzać' : period(d.slot) + ' · ostatni pomiar'}
+      </p>
       <Bars
-        rows={ranked(d.restricted ? d.data.Regions : d.dist.Areas).slice(0, all ? undefined : 5)}
+        rows={ranked(d.restricted ? d.data.Regions : d.dist.Areas).slice(0, all ? undefined : 7)}
         select={(region) =>
-          d.focus({ ...d.filter, device: undefined, region }, undefined, undefined, 'groups')
+          d.focus({ ...d.filter, device: undefined, region }, undefined, undefined, 'groups', 'Geografia')
         }
       />
     </Card>
@@ -235,7 +217,8 @@ export function Flows({ d, all = false }: Props & { all?: boolean }) {
   const routes = d.data.Routes
   return (
     <Card
-      title="Przepływy · okres"
+      icon={Route}
+      title="Przejścia między rejonami · okres"
       action={!all && <Jump onClick={() => d.navigate('flows')}>Wszystkie</Jump>}
     >
       <div className="flows">
@@ -278,23 +261,81 @@ export function Flows({ d, all = false }: Props & { all?: boolean }) {
 }
 export function Forecast({ d }: Props) {
   const { sampleNow: s, data } = d
-  const spikes = d.series.filter((v) => v.P != null && v.P <= 0.05)
+  const scale = Math.max(s.Moving, s.High ?? 0, 1)
+  const spikes = useMemo(() => d.series.filter((v) => v.P != null && v.P <= 0.05), [d.series])
   return (
-    <Card title="Prognoza ≥100 m netto" action={<ChartColumn size={16} />}>
+    <Card
+      icon={ChartColumn}
+      title="Przemieszczenie netto ≥100 m"
+      action={
+        <Jump
+          onClick={() => {
+            d.navigate('forecast')
+            d.setExpanded(true)
+          }}
+        >
+          Historia
+        </Jump>
+      }
+    >
       <div className="space-y-3">
-        <Stat label={d.restricted ? "Prognoza / osoby" : "Prognoza / telefony"}>
+        {s.Forecast != null && s.High != null && s.Low != null && (
+          <>
+            <div className="between">
+              <span>Obserwacja · {boundary(s.HourMS)}</span>
+              <strong className="text-2xl" style={{ color: 'var(--mobility)' }}>
+                {s.Moving}
+              </strong>
+            </div>
+            <div className="baseline relative my-4 h-3 bg-muted">
+              <div
+                className="absolute h-full min-w-px"
+                style={{
+                  background: 'var(--deviation)',
+                  opacity: 0.55,
+                  left: (100 * s.Low) / scale + '%',
+                  width: (100 * (s.High - s.Low)) / scale + '%',
+                }}
+              />
+              <i
+                className="absolute -top-1 h-5 w-0.5 rounded-none bg-primary"
+                style={{ left: (100 * s.Forecast) / scale + '%' }}
+              />
+              <i
+                className="absolute size-3 -translate-x-1/2"
+                style={{ left: (100 * s.Moving) / scale + '%', background: 'var(--mobility)' }}
+              />
+            </div>
+            <div className="between subtle">
+              <span>0</span>
+              <span>
+                <i className="bg-primary" /> Prognoza · <i style={{ background: 'var(--deviation)' }} />{' '}
+                P10–P90
+              </span>
+              <span>{scale}</span>
+            </div>
+          </>
+        )}
+        <Stat label={d.restricted ? 'Prognoza / osoby' : 'Prognoza / telefony'}>
           {number(s.Forecast, 1)} / {s.Classified ? s.Moving : '—'}
         </Stat>
-        <Stat label={'P10–P90 · ' + s.N + ' dni'}>
+        <Stat label={s.Total < 0 ? 'Historia niedostępna' : 'P10–P90 · ' + s.N + ' dni'}>
           {number(s.Low)} – {number(s.High)}
         </Stat>
-        <Stat label={'MAE · ' + data.Cases + ' godzin'}>{number(data.MAE, 2)}</Stat>
-        <Stat label={'r z wczoraj · pary ' + data.Pairs}>{number(data.Correlation, 2)}</Stat>
+        <details>
+          <summary>Dokładność i korelacja</summary>
+          <Stat label={'MAE · ' + data.Cases + ' godzin'}>{number(data.MAE, 2)}</Stat>
+          <Stat label={'r z wczoraj · pary ' + data.Pairs}>{number(data.Correlation, 2)}</Stat>
+        </details>
         <h2 className="flex items-center gap-2">
           <TriangleAlert size={15} />
           Górne 5% · ranga historyczna
         </h2>
-        <p className="subtle text-[11px]">Tylko godziny ze sklasyfikowanymi obserwacjami. Średnia i P10–P90 z tej godziny w poprzednich 28 dniach (min. 7). MAE i r dotyczą zakresu. Rangi są opisowe, bez korekty wielu porównań.</p>
+        <p className="subtle text-[11px]">
+          Tylko godziny ze sklasyfikowanymi obserwacjami. Średnia i P10–P90 z tej godziny w poprzednich 28
+          dniach (min. 7). MAE i r dotyczą zakresu. Percentyle nie są przedziałem predykcji. Rangi są opisowe,
+          bez korekty wielu porównań.
+        </p>
         {spikes.map((v) => (
           <Row
             key={v.HourMS}
@@ -313,25 +354,65 @@ export function Forecast({ d }: Props) {
   )
 }
 export function Locations({ d, all = false }: Props & { all?: boolean }) {
+  const [category, setCategory] = useState('')
+  const { rows, kinds, total } = useMemo(() => {
+    const rows = ranked(d.data.Visits)
+    const counts: Record<string, number> = {}
+    let total = 0
+    for (const [id, count] of rows) {
+      const kind = places[id].Kind
+      counts[kind] = (counts[kind] ?? 0) + count
+      total += count
+    }
+    return { rows, kinds: ranked(counts), total }
+  }, [d.data])
+  const active = kinds.some(([kind]) => kind === category) ? category : ''
+
   return (
     <Card
-      title="Popularne miejsca"
+      icon={MapPin}
+      title="Obecność w pobliżu miejsc"
       action={!all && <Jump onClick={() => d.navigate('places')}>Wszystkie</Jump>}
     >
-      <p className="subtle text-[11px]">Telefonogodziny w pobliżu · wybrany okres</p>
-      {ranked(d.data.Visits)
+      <p className="subtle text-[11px]">Telefonogodziny w okresie · bliskość nie potwierdza wejścia</p>
+      {total > 0 && !d.phone && (
+        <>
+          <div className="flex gap-0.5 h-3 rounded overflow-hidden mt-3" aria-hidden>
+            {kinds.map(([kind, count], i) => (
+              <div key={kind} style={{ flex: count, background: 'var(--geo)', opacity: 1 - i * 0.15 }} />
+            ))}
+          </div>
+          <div className="flex flex-wrap gap-x-3 gap-y-1 py-2 border-b">
+            {kinds.map(([kind, count], i) => (
+              <button
+                key={kind}
+                aria-pressed={kind === active}
+                className="text-[11px] aria-pressed:underline"
+                title={number(count) + ' telefonogodz.'}
+                onClick={() => setCategory(kind === active ? '' : kind)}
+              >
+                <i style={{ background: 'var(--geo)', opacity: 1 - i * 0.15 }} /> {kind} {pct(count / total)}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+      {rows
+        .filter(([id]) => !active || d.phone || places[id].Kind === active)
         .slice(0, all ? undefined : 5)
         .map(([id, count]) => (
           <Row
             key={id}
             title={
               <span className="flex items-center gap-2">
-                <MapPin size={14} className="text-primary shrink-0" />
+                <PlaceIcon kind={places[id].Kind} />
                 {places[id].Name}
               </span>
             }
             value={number(count)}
-            onClick={() => d.focus({ ...d.filter, device: undefined, place: id }, undefined, undefined, 'links')}
+            onClick={() =>
+              d.focus({ ...d.filter, device: undefined, place: id }, undefined, undefined, 'links')
+            }
           />
         ))}
       {!Object.keys(d.data.Visits).length && <p className="subtle">Brak postojów blisko punktów OSM.</p>}
@@ -341,7 +422,7 @@ export function Locations({ d, all = false }: Props & { all?: boolean }) {
 export function Ages({ d }: Props) {
   const rows = ranked(d.data.Related)
   return (
-    <Card title="Grupy wieku">
+    <Card icon={Users} title="Grupy wieku">
       <Bars
         rows={rows.map(([k, n]) => [cohorts[k].Name, n])}
         select={(name) =>
@@ -359,40 +440,87 @@ export function Ages({ d }: Props) {
     </Card>
   )
 }
-function Preview({ d }: Props) {
+export function Geography({ d }: Props) {
   const ref = useRef<HTMLCanvasElement>(null)
+  const [size, setSize] = useState([0, 0])
+  const [w, h] = size
+  const camera = { ...initial, z: 0.81 }
+  const frame = viewport(camera, w, h, d.dark)
+  const counts = d.restricted ? d.data.Regions : d.dist.Areas
   useLayoutEffect(() => {
-    const ctx = ref.current!.getContext('2d')!
-    ctx.setTransform(2, 0, 0, 2, 0, 0)
-    const frame = viewport({ ...d.camera, z: Math.max(d.camera.z, 1.65) }, 300, 130, d.dark)
-    drawBase(ctx, frame)
-    if (d.filter.place) {
-      const p = places[d.filter.place]
-      const [x, y] = frame.project([p.Lon, p.Lat])
-      ctx.beginPath()
-      ctx.arc(x, y, 6, 0, Math.PI * 2)
-      ctx.fillStyle = '#ffb555'
-      ctx.fill()
-    }
-    for (const c of d.dist.Clusters) {
-      const [x, y] = frame.screen([c.X, -c.Y])
-      ctx.beginPath()
-      ctx.arc(x, y, 2 + Math.sqrt(c.Total), 0, Math.PI * 2)
-      ctx.fillStyle = '#729affdd'
-      ctx.fill()
-      ctx.strokeStyle = '#c1d5ff'
-      ctx.stroke()
-    }
-  }, [d.camera, d.dark, d.dist])
+    const canvas = ref.current!
+    const observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect
+      if (!width || !height) return
+      canvas.width = width * 2
+      canvas.height = height * 2
+      const ctx = canvas.getContext('2d')!
+      ctx.scale(2, 2)
+      drawBase(ctx, viewport(camera, width, height, d.dark))
+      setSize([width, height])
+    })
+    observer.observe(canvas)
+    return () => observer.disconnect()
+  }, [d.dark])
   return (
-    <button className="relative w-full overflow-hidden rounded-lg border" onClick={() => d.navigate('map')}>
-      <canvas ref={ref} width={600} height={260} className="w-full" />
-      <span className="absolute bottom-1 left-1 bg-card/90 px-1 rounded text-[9px]">© OpenStreetMap</span>
-      <span className="absolute top-2 right-2 bg-card p-1 rounded">
-        <ArrowUpRight size={14} />
-      </span>
-      <span className="sr-only">Otwórz mapę</span>
-    </button>
+    <Card
+      title={
+        d.restricted
+          ? 'Osoby w rejonach · cały okres'
+          : 'Rozmieszczenie telefonów · ' + boundary(d.sampleNow.HourMS)
+      }
+      icon={MapPinned}
+      action={<Jump onClick={() => d.navigate('map')}>Mapa</Jump>}
+    >
+      <div className="region-map">
+        <canvas ref={ref} className="absolute inset-0 w-full h-full" />
+        {w > 0 &&
+          landmarks.map(([region, lon, lat]) => {
+            const n = counts[region]
+            if (!n) return null
+            const [left, top] = frame.project([lon, lat])
+            const size = Math.min(8, h / 39) * Math.sqrt(n)
+            return (
+              <button
+                key={region}
+                aria-label={region + ' · ' + n}
+                style={{ left, top, width: size, height: size }}
+                onClick={() =>
+                  d.focus(
+                    { ...d.filter, device: undefined, region },
+                    undefined,
+                    undefined,
+                    'groups',
+                    'Geografia',
+                  )
+                }
+              >
+                {size >= 19 && n}
+                <span
+                  className="panel text-foreground absolute p-1.5 whitespace-nowrap"
+                  style={{
+                    left: left > w / 2 ? 'auto' : 0,
+                    right: left > w / 2 ? 0 : 'auto',
+                    top: top > h / 2 ? 'auto' : '100%',
+                    bottom: top > h / 2 ? '100%' : 'auto',
+                  }}
+                >
+                  {region} · {n}
+                </span>
+              </button>
+            )
+          })}
+        {!Object.keys(counts).length && <span className="panel absolute p-3">Brak dostępnych rejonów</span>}
+        <span className="absolute bottom-1 left-1 bg-card/90 px-1 rounded text-[10px]">
+          © OpenStreetMap contributors
+        </span>
+      </div>
+      <p className="subtle mt-2">
+        Pole koła odpowiada liczbie{' '}
+        {d.restricted ? 'osób w okresie. Osoba może wystąpić w kilku rejonach.' : 'telefonów w godzinie.'}{' '}
+        Położenie jest przybliżone.
+      </p>
+    </Card>
   )
 }
 export function kind(f: Filter) {
@@ -419,7 +547,7 @@ export function ActivityView({ d }: Props) {
             </p>
           </div>
         </div>
-        {!d.restricted && <Preview d={d} />}
+
         {place && (
           <p className="subtle">
             <a
@@ -433,10 +561,14 @@ export function ActivityView({ d }: Props) {
             · ≥ 5 min w promieniu 80 m. Bliskość nie potwierdza wizyty w budynku.
           </p>
         )}
-        <Stat label={d.restricted ? "Właściciele w godzinie" : "Telefony w godzinie"}>{s.Total < 0 ? '—' : s.Total}</Stat>
+        <Stat label={d.restricted ? 'Właściciele w godzinie' : 'Telefony w godzinie'}>
+          {s.Total < 0 ? '—' : s.Total}
+        </Stat>
         <Stat label="≥100 m / sklasyfikowane">{pct(s.Classified ? s.Moving / s.Classified : null)}</Stat>
         <Stat label="Wczoraj o tej porze">{number(s.Previous)}</Stat>
-        <Stat label={d.restricted ? "Osobogodziny · okres" : "Telefonogodziny · okres"}>{d.series.some((v) => v.Total >= 0) ? number(d.data.Hours) : '—'}</Stat>
+        <Stat label={d.restricted ? 'Osobogodziny · okres' : 'Telefonogodziny · okres'}>
+          {d.series.some((v) => v.Total >= 0) ? number(d.data.Hours) : '—'}
+        </Stat>
         {manifest && !d.restricted && (
           <button className="action" onClick={() => d.navigate('people')}>
             <Users size={15} />
@@ -445,9 +577,21 @@ export function ActivityView({ d }: Props) {
           </button>
         )}
       </section>
-      {manifest && !place && !d.restricted && <Locations d={d} />}
-      {manifest && <Ages d={d} />}
-      <Forecast d={d} />
+      <section className="section">
+        <h3>Jakość obserwacji</h3>
+        <Stat label="Godziny z klasyfikacją">
+          {d.series.filter((v) => v.Classified > 0).length} / {d.series.length}
+        </Stat>
+        <Stat label="Bez klasyfikacji w godzinie">{s.Total < 0 ? '—' : s.Total - s.Classified}</Stat>
+        <p className="subtle">
+          Klasyfikacja wymaga pomiarów oddalonych w czasie o min. 30 min. Luka nie oznacza bezruchu.
+        </p>
+        <button className="action" onClick={() => d.navigate('forecast')}>
+          <ChartColumn size={15} />
+          Tło historyczne
+        </button>
+      </section>
+      {manifest && d.view !== 'groups' && <Ages d={d} />}
       {manifest && !d.restricted && (
         <button className="action m-4" onClick={() => d.navigate('flows')}>
           <Route size={15} />

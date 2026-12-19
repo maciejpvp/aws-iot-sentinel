@@ -13,9 +13,8 @@ import {
   X,
   Pin,
   SlidersHorizontal,
-  ChevronRight,
 } from 'lucide-react'
-import type { Dashboard, View } from '../hooks/useDashboard'
+import { groupTabs, type GroupTab, type Dashboard, type View } from '../hooks/useDashboard'
 import {
   categories,
   cohorts,
@@ -39,15 +38,15 @@ export const views = {
   map: ['Mapa', Map],
   forecast: ['Prognozy', ChartSpline],
 } as const
-type Saved = { filter: Filter; range: [number, number]; view: View }
+type Saved = { filter: Filter; range: [number, number]; view: View; tab?: GroupTab }
 export function Context({ d }: { d: Dashboard }) {
   const key = ['sentinel.views', manifest?.run_id, manifest?.release_id, hours[0], hours.at(-1), manifest?.input_sha256].join('.')
   const [saved, setSaved] = useState<Saved[]>(() => {
     try {
       const values: Saved[] = JSON.parse(sessionStorage.getItem(key) ?? '[]')
       return values.filter(
-        ({ filter: f, range: [lo, hi], view }) =>
-          Object.hasOwn(views, view) &&
+        ({ filter: f, range: [lo, hi], view, tab }) =>
+          Object.hasOwn(views, view) && (!tab || groupTabs.includes(tab)) &&
           hours[lo] &&
           hours[hi] &&
           lo <= hi &&
@@ -71,17 +70,13 @@ export function Context({ d }: { d: Dashboard }) {
     }
   }
   const f = d.filter
-  const current: Saved = { filter: f, range: [d.lo, d.hi], view: d.view }
+  const current: Saved = { filter: f, range: [d.lo, d.hi], view: d.view, tab: d.tab }
   const fields = (Object.keys(f) as (keyof Filter)[]).filter((k) => f[k])
-  const reset = () => d.focus({}, undefined, undefined, 'overview')
+  const reset = () => d.focus({}, undefined, undefined, d.view, 'Przegląd')
   return (
     <>
       <div className="section">
-        <div className="flex items-center gap-1 subtle text-[11px]">
-          <button onClick={reset}>Manhattan</button>
-          <ChevronRight size={12} />
-          <span className="truncate">{d.phone?.owner.firstName ?? views[d.view][0]}</span>
-        </div>
+        <h3>Analiza</h3>
         <nav>
           {(Object.keys(views) as View[]).map((k) => {
             const [name, Icon] = views[k]
@@ -136,7 +131,7 @@ export function Context({ d }: { d: Dashboard }) {
                       { ...f, device: undefined, [k]: e.target.value || undefined },
                       undefined,
                       undefined,
-                      d.phone ? 'overview' : d.view,
+                      k === 'cohort' && e.target.value ? 'groups' : d.phone ? 'overview' : d.view,
                     )
                   }
                 >
@@ -155,7 +150,7 @@ export function Context({ d }: { d: Dashboard }) {
           Przypnij do porównania
         </button>
         {d.comparison && (
-          <div className="between text-violet-400">
+          <div className="between" style={{color:"var(--geo)"}}>
             <button
               onClick={() =>
                 d.focus(
@@ -187,10 +182,10 @@ export function Context({ d }: { d: Dashboard }) {
             Zapisz bieżący widok
           </button>
         )}
-        {saved.map(({ view, filter, range }, i) => (
+        {saved.map(({ view, filter, range, tab }, i) => (
           <div className="between saved" key={i}>
             <Row
-              title={views[view][0]}
+              title={views[view][0] + (tab && tab !== 'Przegląd' ? ' · ' + tab : '')}
               sub={
                 label(filter) +
                 ' · ' +
@@ -206,7 +201,7 @@ export function Context({ d }: { d: Dashboard }) {
                       range,
                       view,
                     )
-                  : d.focus(filter, undefined, range, view)
+                  : d.focus(filter, undefined, range, view, tab ?? 'Przegląd')
               }
             />
             <button aria-label="Usuń widok" onClick={() => save(saved.filter((_, j) => j !== i))}>

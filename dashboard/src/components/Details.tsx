@@ -1,6 +1,24 @@
 import type { ReactNode } from 'react'
-import { ChevronRight } from 'lucide-react'
+import { Building2, ChevronRight, House, MapPin, Signpost, Store, Trees, Utensils } from 'lucide-react'
 import { Button } from './ui/button'
+
+const icons: Record<string, typeof MapPin> = {
+  Gastronomia: Utensils,
+  Biuro: Building2,
+  'Handel i usługi': Store,
+  Park: Trees,
+  'Budynek mieszkalny': House,
+  Ulica: Signpost,
+}
+
+export function PlaceIcon({ kind }: { kind?: string }) {
+  const Icon = kind && Object.hasOwn(icons, kind) ? icons[kind] : MapPin
+  return <Icon size={14} className="inline-block text-primary shrink-0" aria-label={kind || 'Miejsce'} />
+}
+
+export function MatchLegend() {
+  return <p className="subtle">✓ Zgodność z punktem OSM · ≈ Przybliżenie. Lokalizacja nie potwierdza wejścia.</p>
+}
 
 export function Stat({ label, children }: { label: string; children: ReactNode }) {
   return (

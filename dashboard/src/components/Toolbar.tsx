@@ -8,7 +8,6 @@ import { views } from './Context'
 import { label } from './Relations'
 import { Row, Stat } from './Details'
 import {
-  hours,
   places,
   cohorts,
   manifest,
@@ -143,7 +142,7 @@ function SearchDialog({ d }: { d: Dashboard }) {
         ...Object.entries(cohorts).map(([id, c]) => ({
           name: c.Name,
           detail: 'Grupa',
-          select: () => d.focus({ cohort: id }, undefined, undefined, 'overview'),
+          select: () => d.focus({ cohort: id }, undefined, undefined, 'groups'),
         })),
         ...Object.values(places).map((p) => ({
           name: p.Name,
@@ -208,9 +207,18 @@ function Breadcrumbs({ d }: { d: Dashboard }) {
   const nav = useRef<HTMLElement>(null)
   useEffect(() => {
     if (nav.current) nav.current.scrollLeft = nav.current.scrollWidth
-  }, [d.history, !!d.review])
+  }, [d.view, d.filter, d.tab, !!d.review])
 
-  const steps = [...d.history, { view: d.view, filter: d.filter, range: [d.lo, d.hi] }]
+  const steps: {name: string; go: () => void}[] = [{ name: views.overview[0], go: () => d.focus({}, undefined, undefined, 'overview') }]
+  if (d.view !== 'overview') steps.push({
+    name: views[d.view][0],
+    go: () => d.focus({ ...d.filter, cohort: undefined, device: undefined }, undefined, undefined, d.view, 'Przegląd'),
+  })
+  if (d.filter.cohort || d.phone) steps.push({
+    name: label({ cohort: d.filter.cohort, device: d.phone?.id }),
+    go: () => d.setTab('Przegląd'),
+  })
+  if (d.view === 'groups' && d.tab !== 'Przegląd') steps.push({ name: d.tab, go: () => {} })
   return (
     <nav
       ref={nav}
@@ -218,10 +226,8 @@ function Breadcrumbs({ d }: { d: Dashboard }) {
       className="min-w-0 flex-1 overflow-x-auto max-lg:order-last max-lg:basis-full lg:border-l"
     >
       <ol className="flex w-max items-center gap-1 px-2 py-1 text-xs">
-        {steps.map(({ view, filter, range }, index) => {
-          const context = label(filter)
-          const name = views[view][0] + (context === 'Manhattan' ? '' : ' · ' + context)
-          const current = index === d.history.length
+        {steps.map(({ name, go }, index) => {
+          const current = index === steps.length - 1
           return (
             <li key={index} className="flex items-center gap-1">
               {index > 0 && <ChevronRight size={13} aria-hidden="true" className="text-muted-foreground" />}
@@ -232,8 +238,7 @@ function Breadcrumbs({ d }: { d: Dashboard }) {
                   variant="ghost"
                   size="xs"
                   className="text-muted-foreground"
-                  title={date(hours[range[0]]) + ' – ' + date(hours[range[1]])}
-                  onClick={() => current ? d.seek(d.now) : d.restore(index)}
+                  onClick={() => current ? d.seek(d.now) : go()}
                 >
                   {name}
                 </Button>
@@ -283,7 +288,7 @@ export function Toolbar({ d }: { d: Dashboard }) {
         </span>
         <ReleaseDialog d={d} />
         <Button
-          className="max-sm:hidden"
+
           size="icon-sm"
           variant="ghost"
           aria-label={theme}

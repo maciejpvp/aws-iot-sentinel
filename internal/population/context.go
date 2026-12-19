@@ -40,10 +40,9 @@ func (v View) Enrich(places []POI) map[string]POI {
 		id   string
 	}
 	grid := map[Location][]point{}
-	cell := func(x, y float64) Location { return Location{int(math.Floor(x / Side)), int(math.Floor(y / Side))} }
 	for _, p := range places {
 		x, y := telemetry.Project(p.Lat, p.Lon, configs.Baseline())
-		l := cell(x, y)
+		l := Cell(x, y)
 		for i := -1; i <= 1; i++ {
 			for j := -1; j <= 1; j++ {
 				k := Location{l.X + i, l.Y + j}
@@ -58,7 +57,7 @@ func (v View) Enrich(places []POI) map[string]POI {
 			if len(ps) == 0 {
 				continue
 			}
-			c := Context{Origin: cell(float64(ps[0][1])/10, float64(ps[0][2])/10).Region()}
+			c := Context{Origin: Cell(float64(ps[0][1])/10, float64(ps[0][2])/10).Region()}
 			var since, prev int64
 			var target point
 			for _, p := range ps {
@@ -67,7 +66,7 @@ func (v View) Enrich(places []POI) map[string]POI {
 					since = p[0]
 					target = point{}
 					best := 80.
-					for _, q := range grid[cell(x, y)] {
+					for _, q := range grid[Cell(x, y)] {
 						if d := math.Hypot(q.x-x, q.y-y); d < best {
 							best = d
 							target = q

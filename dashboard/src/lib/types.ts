@@ -30,6 +30,7 @@ export type Geography = {
 }
 export type Claim = { place_id: string; status: string; eligible_days: number; score: number }
 export type Profile = {
+  labels?: Record<string, { name: string; kind: string; confirmed: boolean }>
   home?: Claim
   work?: Claim
   places: (Location & { place_id: string; visits: number; visit_days: number; dwell_s: number })[]

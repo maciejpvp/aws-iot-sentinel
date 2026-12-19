@@ -1,3 +1,4 @@
+import { placeName, placeDetails } from '../lib/places'
 import { ArrowLeft, ArrowRight } from 'lucide-react'
 import {
   coords,
@@ -5,8 +6,6 @@ import {
   phones,
   number,
   pct,
-  placeLabel,
-  placeName,
   time,
   date,
   hours,
@@ -20,7 +19,7 @@ import type { Review } from '../lib/types'
 import type { Dashboard } from '../hooks/useDashboard'
 import { Button } from '../components/ui/button'
 import { NativeSelect } from '../components/ui/native-select'
-import { Row, Stat } from '../components/Details'
+import { MatchLegend, PlaceIcon, Row, Stat } from '../components/Details'
 
 function EvidenceView({ d, r }: { d: Dashboard; r: Review }) {
   const q = r.points[r.index]
@@ -193,12 +192,12 @@ export function DeviceView({ d }: { d: Dashboard }) {
           return (
             <Row
               key={key}
-              title={title + ' · ' + c.place_id}
+              title={title + ' · ' + placeName(p, c.place_id)}
               sub={
                 (c.status === 'stable' ? 'Stabilny wynik' : 'Niepewny wynik') +
                 ' · ' +
                 number(c.eligible_days) +
-                ' dni'
+                ' dni · ' + placeDetails(p, c.place_id)
               }
               value={number(c.score, 2)}
               onClick={() => {
@@ -212,14 +211,15 @@ export function DeviceView({ d }: { d: Dashboard }) {
       </section>
       <section className="section">
         <h2 className="font-semibold">Postoje w wybranym okresie</h2>
+        <MatchLegend />
         {p.places
           .filter((a) => a.visits > 0)
           .sort((a, b) => b.dwell_s - a.dwell_s)
           .map((a) => (
             <Row
               key={a.place_id}
-              title={placeLabel(p, a.place_id)}
-              sub={'Wizyty: ' + a.visits + ' · Dni: ' + a.visit_days}
+              title={<><PlaceIcon kind={p.labels?.[a.place_id]?.kind} /> {placeName(p, a.place_id)}</>}
+              sub={'Wizyty: ' + a.visits + ' · Dni: ' + a.visit_days + ' · ' + placeDetails(p, a.place_id)}
               value={number(a.dwell_s / 3600, 1) + ' h'}
               onClick={() => {
                 d.navigate('map')
@@ -308,7 +308,7 @@ export function DeviceView({ d }: { d: Dashboard }) {
           )}
         </h2>
         {targets.map((t) => (
-          <Stat key={t.candidate_id} label={placeLabel(p, t.candidate_id)}>
+          <Stat key={t.candidate_id} label={placeName(p, t.candidate_id)}>
             {pct(t.share)}
           </Stat>
         ))}

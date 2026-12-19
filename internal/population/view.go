@@ -15,6 +15,11 @@ const Side = 250
 const Minimum = 10
 
 type Location struct{ X, Y int }
+
+func Cell(x, y float64) Location {
+	return Location{int(math.Floor(x / Side)), int(math.Floor(y / Side))}
+}
+
 type Region struct {
 	Name     string
 	Lon, Lat float64
@@ -101,7 +106,7 @@ func (b *Builder) flush() {
 			case distance >= 100:
 				kind = "local"
 			}
-			k := Key{h, Location{int(math.Floor(s.last.X / Side)), int(math.Floor(s.last.Y / Side))}, kind}
+			k := Key{h, Cell(s.last.X, s.last.Y), kind}
 			if groups[k] == nil {
 				groups[k] = &PopulationGroup{Key: k}
 			}

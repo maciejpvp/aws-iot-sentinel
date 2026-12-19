@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useLayoutEffect, useEffectEvent, useEffect, useMemo, useRef, useState } from 'react'
 import {
   analyze,
   get,
@@ -25,25 +25,28 @@ import { center, initial, type Hit } from '../lib/map'
 import type { Device, Phone, Review, Truth } from '../lib/types'
 
 export type View = 'overview' | 'groups' | 'people' | 'places' | 'flows' | 'links' | 'map' | 'forecast'
+export const groupTabs = ['Przegląd', 'Geografia', 'Rytm', 'Porównanie'] as const
+export type GroupTab = (typeof groupTabs)[number]
 export type Dashboard = ReturnType<typeof useDashboard>
 export function useDashboard() {
   const [view, setView] = useState<View>('overview')
   const [left, setLeft] = useState(() => innerWidth >= 960)
   const [now, setNow] = useState(() => busiestHour(overview.Series.slice(lastWeek[0])) + 10 * 60000)
   const [playing, setPlaying] = useState(false)
+  const [scrubbing, setScrubbing] = useState(false)
   const [speed, setSpeed] = useState(60)
   const [phone, setPhone] = useState<Phone | null>(null)
   const [review, setReview] = useState<Review | null>(null)
   const [truth, setTruth] = useState<Truth>([])
   const [compare, setCompare] = useState(false)
   const [dark, setDark] = useState(true)
-  const [panel, setPanel] = useState(() => innerWidth >= 1180)
-  const [expanded, setExpanded] = useState(true)
+  const [panel, setPanel] = useState(false)
+  const [expanded, setExpanded] = useState(false)
   const [filter, setFilter] = useState<Filter>({})
   const [data, setData] = useState(overview)
   const [error, setError] = useState(false)
   const [busy, setBusy] = useState(false)
-  const request = useRef(0)
+  const request = useRef<AbortController | null>(null)
   const { camera, setCamera, moveTo, scrollZoom } = useCamera()
   const slot = Math.floor((now - start) / hour)
   const sampleNow = data.Series[slot]
@@ -52,19 +55,17 @@ export function useDashboard() {
   const [lo, hi] = interval
   const first = start + lo * hour,
     last = start + (hi + 1) * hour - 1
-  const [history, setHistory] = useState<
-    {
-      camera: typeof camera
-      view: View
-      filter: Filter
-      range: [number, number]
-      time: number
-      person: boolean
-      phone: Phone | null
-      data: typeof data
-    }[]
-  >([])
-  const [comparison, setComparison] = useState<{ filter: Filter; data: typeof data } | null>(null)
+  const [tab, setTab] = useState<GroupTab>('Przegląd')
+  const [comparison, setComparison] = useState<{ filter: Filter; data: Pick<typeof data, 'Series'> } | null>(
+    null,
+  )
+  const mismatch =
+    comparison &&
+    (filter.device || comparison.filter.device
+      ? 'Pojedynczy telefon daje tylko 0 lub 100%. Porównanie grup wymaga dwóch zbiorowości.'
+      : !!cohorts[comparison.filter.cohort ?? '']?.MinAge !== !!cohorts[filter.cohort ?? '']?.MinAge
+        ? 'Różne jednostki (osoby i telefony). Wybierz dwie grupy o tej samej jednostce.'
+        : null)
   const [loaded, setLoaded] = useState<{ slot: number; rows: Tracks }>()
   const nextTrack = useRef<{ slot: number; rows: Tracks } | null>(null)
   const [person, setPerson] = useState(false)
@@ -73,52 +74,69 @@ export function useDashboard() {
   const tracks = useMemo<Tracks>(() => {
     if (!needsTracks || loaded?.slot !== slot) return {}
     if (slot < hi) return loaded.rows
-    return Object.fromEntries(Object.entries(loaded.rows).map(([id, ps]) =>
-      [id, ps.filter(([t]) => t <= last)]))
+    return Object.fromEntries(
+      Object.entries(loaded.rows).map(([id, ps]) => [id, ps.filter(([t]) => t <= last)]),
+    )
   }, [needsTracks, loaded, slot, hi, last])
-  useEffect(() => {
-    if (!needsTracks) return
+  useLayoutEffect(() => {
+    if (!needsTracks || loaded?.slot === slot) return
+    if (nextTrack.current?.slot === slot) {
+      setLoaded(nextTrack.current)
+      return
+    }
     const controller = new AbortController()
     const { signal } = controller
-    if (nextTrack.current?.slot === slot) setLoaded(nextTrack.current)
-    else get<Tracks>('tracks/' + hours[slot], signal)
-      .then((rows) => { if (!signal.aborted) setLoaded({ slot, rows }) })
-      .catch(() => { if (!signal.aborted) setError(true) })
-    if (slot < hi) get<Tracks>('tracks/' + hours[slot + 1], signal)
-      .then((rows) => { if (!signal.aborted) nextTrack.current = { slot: slot + 1, rows } })
+    get<Tracks>('tracks/' + hours[slot], signal)
+      .then((rows) => {
+        if (!signal.aborted) setLoaded({ slot, rows })
+      })
+      .catch(() => {
+        if (!signal.aborted) setError(true)
+      })
+    return () => controller.abort()
+  }, [needsTracks, slot, loaded?.slot])
+  const ahead = needsTracks && slot < hi ? slot + 1 : null
+  useEffect(() => {
+    if (ahead == null || nextTrack.current?.slot === ahead) return
+    const controller = new AbortController()
+    const { signal } = controller
+    get<Tracks>('tracks/' + hours[ahead], signal)
+      .then((rows) => {
+        if (!signal.aborted) nextTrack.current = { slot: ahead, rows }
+      })
       .catch(() => {})
     return () => controller.abort()
-  }, [needsTracks, slot, hi])
-  function remember() {
-    setHistory((prev) => [
-      ...prev.slice(-19),
-      { camera, view, filter, range: interval, time: now, person, phone, data },
-    ])
-  }
-  function restore(index: number) {
-    const prev = history[index]
-    if (!prev) return
-    ++request.current
-    setBusy(false)
-    setError(false)
-    setPlaying(false)
-    setReview(null)
-    setHistory(history.slice(0, index))
-    setView(prev.view)
-    setPerson(prev.person)
-    setPhone(prev.phone)
-    setFilter(prev.filter)
-    setData(prev.data)
-    setNow(prev.time)
-    setIntervalBounds(prev.range)
-    moveTo(prev.camera)
-  }
+  }, [ahead])
+  // History holds route inputs only. Playback, date range and pins belong to the workspace.
+  const restore = useEffectEvent((state: { view: View; filter: Filter; tab: GroupTab }) => {
+    focus(state.filter, undefined, interval, state.view, state.tab)
+  })
+  useEffect(() => {
+    history.replaceState({ view, filter, tab }, '')
+    const pop = (e: PopStateEvent) => {
+      if (e.state?.view) restore(e.state)
+    }
+    window.addEventListener('popstate', pop)
+    return () => window.removeEventListener('popstate', pop)
+  }, [])
+  useEffect(() => {
+    const route = { view, filter, tab }
+    if (JSON.stringify(route) === JSON.stringify(history.state)) return
+    if (
+      history.state?.view === view &&
+      history.state.tab === tab &&
+      !!history.state.filter.cohort === !!filter.cohort &&
+      !!history.state.filter.device === !!filter.device
+    )
+      history.replaceState(route, '')
+    else history.pushState(route, '')
+  }, [view, filter, tab])
   const series = useMemo(() => data.Series.slice(lo, hi + 1), [data, lo, hi])
   useEffect(() => {
     document.documentElement.classList.toggle('dark', dark)
   }, [dark])
   useEffect(() => {
-    if (!playing) return
+    if (!playing || scrubbing) return
     let frame = 0,
       prev = performance.now()
     function tick(t: number) {
@@ -133,109 +151,143 @@ export function useDashboard() {
     }
     frame = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(frame)
-  }, [playing, speed, last, view])
+  }, [playing, scrubbing, speed, last, view])
   useEffect(() => {
     if (now >= last) setPlaying(false)
   }, [now, last])
-  const seek = useCallback((t: number) => {
-    setPlaying(false)
-    if (review) {
-      setReview(null)
-      moveTo(initial)
-    }
-    setNow(Math.max(first, Math.min(last, t)))
-  }, [first, last, review, moveTo])
+  const seek = useCallback(
+    (t: number, keepPlaying = false) => {
+      if (!keepPlaying) setPlaying(false)
+      if (review) {
+        setReview(null)
+        moveTo(initial)
+      }
+      setNow(Math.max(first, Math.min(last, t)))
+    },
+    [first, last, review, moveTo],
+  )
   function play() {
     if (playing) return setPlaying(false)
     seek(now >= last ? first : now)
     setPlaying(true)
   }
-  async function load<T>(pending: Promise<T>, apply: (result: T) => void) {
-    const id = ++request.current
+  async function load<T>(pending: (signal: AbortSignal) => Promise<T>, apply: (result: T) => void) {
+    request.current?.abort()
+    request.current = new AbortController()
+    const { signal } = request.current
     setBusy(true)
     setError(false)
-    setPlaying(false)
     try {
-      const result = await pending
-      if (id === request.current) {
+      const result = await pending(signal)
+      if (!signal.aborted) {
         setReview(null)
         apply(result)
       }
     } catch {
-      if (id === request.current) setError(true)
+      if (!signal.aborted) setError(true)
     } finally {
-      if (id === request.current) setBusy(false)
+      if (!signal.aborted) setBusy(false)
     }
   }
-  function compareGroup(cohort: string) {
+  const pinRequest = useRef<AbortController | null>(null)
+  function pin(next: typeof comparison) {
+    pinRequest.current?.abort()
+    setComparison(next && { filter: next.filter, data: { Series: next.data.Series } })
+    if (next) setExpanded(true)
+  }
+  async function compareGroup(cohort: string) {
     const ref = phone ? { cohort } : { ...filter, cohort }
-    return load(analyze(ref, interval), (data) => {
-      setComparison({ filter: ref, data })
-      setExpanded(true)
-    })
+    pinRequest.current?.abort()
+    pinRequest.current = new AbortController()
+    const { signal } = pinRequest.current
+    try {
+      const data = await analyze(ref, interval, signal)
+      if (!signal.aborted) pin({ filter: ref, data })
+    } catch {
+      if (!signal.aborted) setError(true)
+    }
   }
   function selectPhone(next: Device, asPerson = true, range = interval, target: View = 'people') {
-    return load(Promise.all([inspect(next, range), analyze({ device: next.id }, range)]), ([p, stats]) => {
-      remember()
-      setView(target)
-      changeRange(range)
-      setPerson(asPerson)
-      setData(stats)
-      setFilter({ device: p.id })
-      setPhone(p)
-      if (innerWidth >= 1180 || !asPerson) setPanel(true)
-      moveTo(initial)
-    })
+    return load(
+      (signal) => Promise.all([inspect(next, range, signal), analyze({ device: next.id }, range, signal)]),
+      ([p, stats]) => {
+        setTab('Przegląd')
+        setPlaying(false)
+        setView(target)
+        changeRange(range)
+        setPerson(asPerson)
+        setData(stats)
+        setFilter({ device: p.id })
+        setPhone(p)
+        if (innerWidth >= 1180 || !asPerson) setPanel(true)
+        moveTo(initial)
+      },
+    )
   }
   function changeRange(range: [number, number]) {
+    if (range !== interval) setScrubbing(false)
     setIntervalBounds(range)
     setNow((t) => Math.max(hours[range[0]], Math.min(hours[range[1]] + hour - 1, t)))
     if (innerWidth < 960) setLeft(false)
     if (innerWidth < 1180) setPanel(false)
   }
   function navigate(target: View) {
-    ++request.current
+    request.current?.abort()
     setBusy(false)
+    setError(false)
     if (review) seek(now)
     if (innerWidth < 960) setLeft(false)
     if (innerWidth < 1180) setPanel(false)
-    if (phone && target === 'groups') {
-      setComparison({ filter, data })
-      return focus({}, undefined, interval, target)
-    }
-    if (phone && target === 'overview') return focus({}, undefined, interval, target)
-    if (target !== view) remember()
+    if (phone && (target === 'groups' || target === 'overview')) return focus({}, undefined, interval, target)
+    if (target !== view) setTab('Przegląd')
     setView(target)
   }
-  function focus(next: Filter, cluster?: Cluster, range = interval, target: View = view) {
+  function focus(
+    next: Filter,
+    cluster?: Cluster,
+    range = interval,
+    target: View = view,
+    section = target === view ? tab : 'Przegląd',
+  ) {
     if (next.device && next.device !== phone?.id) {
       const device = phones.find((p) => p.id === next.device)
       if (device) return selectPhone(device, true, range, target)
     }
-    const update = range !== interval && phone && next.device === phone.id ? inspect(phone, range) : null
-    return load(Promise.all([analyze(next, range), update]), ([result, detail]) => {
-      remember()
-      setData(result)
-      changeRange(range)
-      setView(target)
-      setFilter(next)
-      if (next.device && phone) {
-        if (detail) setPhone(detail)
-        return
-      }
-      setPhone(null)
-      if (range !== interval && next === filter) return
-      if (innerWidth >= 1180) setPanel(true)
-      if (next.place) {
-        const p = places[next.place]
-        moveTo(center([p.Lon, p.Lat], 4))
-      } else if (cluster) moveTo({ cx: cluster.X, cy: -cluster.Y, z: cluster.Cells.length > 1 ? 2.3 : 4 })
-      else if (next.region && (filter.region !== next.region || filter.cells || phone)) {
-        const [, lon, lat] = landmarks.find(([name]) => name === next.region)!
-        moveTo(center([lon, lat], 2))
-      } else if (!next.region && !next.cells && (filter.cells || filter.region || phone || !next.movement))
-        moveTo(initial)
-    })
+    if (JSON.stringify(next) === JSON.stringify(filter) && range[0] === lo && range[1] === hi) {
+      navigate(target)
+      setTab(section)
+      return
+    }
+    return load(
+      (signal) =>
+        Promise.all([
+          analyze(next, range, signal),
+          range !== interval && phone && next.device === phone.id ? inspect(phone, range, signal) : null,
+        ]),
+      ([result, detail]) => {
+        setTab(section)
+        setData(result)
+        changeRange(range)
+        setView(target)
+        setFilter(next)
+        if (next.device && phone) {
+          if (detail) setPhone(detail)
+          return
+        }
+        setPhone(null)
+        if (range !== interval && next === filter) return
+        if (!Object.values(next).some(Boolean)) setPanel(false)
+        if (next.place) {
+          const p = places[next.place]
+          moveTo(center([p.Lon, p.Lat], 4))
+        } else if (cluster) moveTo({ cx: cluster.X, cy: -cluster.Y, z: cluster.Cells.length > 1 ? 2.3 : 4 })
+        else if (next.region && (filter.region !== next.region || filter.cells || phone)) {
+          const [, lon, lat] = landmarks.find(([name]) => name === next.region)!
+          moveTo(center([lon, lat], 2))
+        } else if (!next.region && !next.cells && (filter.cells || filter.region || phone || !next.movement))
+          moveTo(initial)
+      },
+    )
   }
   function sample(item: Review, index = item.index) {
     const point = item.points[index]
@@ -243,7 +295,7 @@ export function useDashboard() {
     setPlaying(false)
 
     seek(point.measured_ms)
-    if (view !== 'map') remember()
+    setTab('Przegląd')
     setView('map')
     setPanel(true)
     setReview({ ...item, index })
@@ -275,15 +327,16 @@ export function useDashboard() {
     navigate,
     left,
     setLeft,
-    history,
-    restore,
+    tab,
+    setTab,
     person,
     setPerson,
     tracks,
     restricted,
     compareGroup,
     comparison,
-    setComparison,
+    mismatch,
+    setComparison: pin,
     lo,
     hi,
     series,
@@ -318,6 +371,8 @@ export function useDashboard() {
     slot,
     now,
     playing,
+    scrubbing,
+    setScrubbing,
     speed,
     setSpeed,
     play,

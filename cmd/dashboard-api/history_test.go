@@ -8,7 +8,7 @@ import (
 
 func TestHistoryRange(t *testing.T) {
 	files := map[string]json.RawMessage{
-		"profile": []byte(`{"evidence_path":"proof","places":[{"place_id":"a"},{"place_id":"unused"}],"predictions":[{"decision_ms":100},{"decision_ms":90000000}]}`),
+		"profile": []byte(`{"evidence_path":"proof","places":[{"place_id":"a","lon_deg":-73.99,"lat_deg":40.75},{"place_id":"unused","lon_deg":-73.98,"lat_deg":40.75}],"predictions":[{"decision_ms":100,"candidate_id":"unused"},{"decision_ms":90000000}]}`),
 		"events": []byte(`{"visits":[{"place_id":"a","start_ms":0,"end_ms":1100},{"place_id":"a","start_ms":89999000,"end_ms":90001000}],"trips":[
  {"origin":"a","destination":"b","start_ms":10,"end_ms":101,"from_visit_id":"v"},
  {"origin":"a","destination":"b","start_ms":110,"end_ms":200},
@@ -17,7 +17,8 @@ func TestHistoryRange(t *testing.T) {
  "encounters":[{"start_ms":5,"end_ms":90000100}]}`),
 		"proof": []byte(`{"items":[{"source_id":"v","review_start_ms":5,"review_end_ms":115}]}`),
 	}
-	result, err := deviceHistory(files, phoneRef{Profile: "profile", Events: "events"}, 100, 90000000, time.UTC)
+	geo, _ := newGeocoder(nil)
+	result, err := deviceHistory(files, phoneRef{Profile: "profile", Events: "events"}, 100, 90000000, time.UTC, geo)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -31,6 +32,10 @@ func TestHistoryRange(t *testing.T) {
 		t.Fatal("unclipped evidence")
 	}
 	profile := result["profile"].(map[string]any)
+	labels := profile["labels"].(map[string]label)
+	if labels["a"].Name == "" || labels["unused"].Name == "" {
+		t.Fatal("missing stop or prediction label")
+	}
 	places := profile["places"].([]map[string]any)
 	if len(places) != 1 || places[0]["visit_days"] != int64(2) || places[0]["dwell_s"] != float64(2) || len(profile["predictions"].([]map[string]any)) != 1 {
 		t.Fatal("wrong profile range")

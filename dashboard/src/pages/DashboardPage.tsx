@@ -57,8 +57,8 @@ function Splitter({
 export function DashboardPage() {
   const d = useDashboard()
 
-  const [width, setWidth] = useState(218)
-  const [height, setHeight] = useState(242)
+  const [width, setWidth] = useState(226)
+  const [height, setHeight] = useState(220)
   const title = d.review ? 'Dowód GPS' : d.phone ? (d.person ? 'Osoba' : 'Urządzenie') : 'Inspektor'
   return (
     <MotionConfig reducedMotion="user">
@@ -90,10 +90,14 @@ export function DashboardPage() {
                   </div>
                   <RangePicker d={d} />
                 </div>
+                {d.restricted && <p className="mx-5 mb-2 subtle">
+                  Tylko agregaty · min. {workspace.minimum} osób w każdej niepustej klasie. Luki oznaczają brak danych lub ukryty wynik.
+                  {' '}<button className="text-primary" onClick={() => d.focus({...d.filter, cohort:undefined})}>Usuń filtr wieku</button>
+                </p>}
                 {d.view === 'map' ? (
                   <MapView d={d} />
                 ) : (
-                  <div className="content stack" key={d.view + JSON.stringify(d.filter)}>
+                  <div className="content stack" key={d.view}>
                     <Explore d={d} />
                   </div>
                 )}
@@ -113,12 +117,12 @@ export function DashboardPage() {
                     <X />
                   </Button>
                 </div>
-                <div className="overflow-auto divide-y" key={title + JSON.stringify(d.filter)}>
-                  {d.phone ? <DeviceView d={d} /> : <ActivityView d={d} />}
+                <div className="overflow-auto divide-y reveal" key={title + d.view + JSON.stringify(d.filter)}>
+                  {d.panel && (d.phone ? <DeviceView d={d} /> : <ActivityView d={d} />)}
                 </div>
               </aside>
             </div>
-            <div className="relative shrink-0 max-h-[43dvh]" style={{ height: d.expanded ? height : 48 }}>
+            <div className="timeline relative shrink-0 max-h-[43dvh]" style={{ height: d.expanded ? height : undefined }}>
               {d.expanded && <Splitter size={height} resize={setHeight} min={185} max={480} />}
               <Timeline d={d} />
             </div>
