@@ -15,6 +15,13 @@ type trip struct {
 	Origin      string `json:"origin"`
 	Destination string `json:"destination"`
 }
+type stay struct {
+	PlaceID      string `json:"place_id"`
+	StartMS      int64  `json:"start_ms"`
+	EndMS        int64  `json:"end_ms"`
+	ClippedStart bool   `json:"clipped_start,omitempty"`
+	ClippedEnd   bool   `json:"clipped_end,omitempty"`
+}
 type evidence struct {
 	ID    string `json:"source_id"`
 	End   int64  `json:"end_ms"`
@@ -89,6 +96,7 @@ func deviceHistory(files map[string]json.RawMessage, ref phoneRef, from, until i
 	totals := map[string]*v1.Place{}
 	last := map[string]int32{}
 	counts := map[string]int{}
+	stays := []stay{}
 	for _, v := range events.Visits {
 		if v.PlaceID != nil && v.StartMS < until && (v.EndMS == nil || *v.EndMS > from) {
 			id := *v.PlaceID
@@ -97,7 +105,9 @@ func deviceHistory(files map[string]json.RawMessage, ref phoneRef, from, until i
 				if totals[id] == nil {
 					totals[id] = &v1.Place{}
 				}
-				last[id] = mobility.AccumulateVisit(totals[id], max(from, v.StartMS), min(until, *v.EndMS), last[id], zone)
+				start, end := max(from, v.StartMS), min(until, *v.EndMS)
+				stays = append(stays, stay{id, start, end, start > v.StartMS, end < *v.EndMS})
+				last[id] = mobility.AccumulateVisit(totals[id], start, end, last[id], zone)
 				counts[id]++
 			}
 		}
@@ -181,7 +191,7 @@ func deviceHistory(files map[string]json.RawMessage, ref phoneRef, from, until i
 	}
 	return map[string]any{
 		"profile":  map[string]any{"labels": labels, "places": places, "home": profile.Home, "work": profile.Work, "predictions": predictions},
-		"events":   map[string]any{"trips": trips, "pairs": together, "encounters": encounters, "recurring": repeats},
+		"events":   map[string]any{"visits": stays, "trips": trips, "pairs": together, "encounters": encounters, "recurring": repeats},
 		"evidence": items,
 	}, nil
 }

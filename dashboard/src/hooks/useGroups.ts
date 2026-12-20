@@ -1,3 +1,5 @@
+import { slugs } from '../routes'
+import type { Update } from './useRoute'
 import { apiFetch } from '../lib/auth'
 import { useEffect, useState } from 'react'
 import {
@@ -10,7 +12,7 @@ import {
   validTree,
   type Group,
 } from '../lib/groups'
-import { allVisits, segmentName, type Metric, type Report } from '../lib/activity'
+import { metrics, allVisits, segmentName, type Metric, type Report } from '../lib/activity'
 import { workspace, hours, hour, categories, type Analysis, type Filter } from '../lib/release'
 
 const deviceKey = 'sentinel.groups.v1'
@@ -86,11 +88,43 @@ function readGroups(storageKey: string): Group[] {
     return defaults
   }
 }
+function linkedGroup(value: string | null, id: string, name: string, semantic: boolean) {
+  if (!value || !id) return
+  try {
+    const { root, segment } = JSON.parse(value)
+    const group = { root, segment, id, name }
+    if (!!segment === semantic && valid(group)) return group
+  } catch {
+    return
+  }
+}
+function definition(group?: Group) {
+  if (group) return JSON.stringify({ root: group.root, segment: group.segment })
+}
 type Result = Report | { SQL: string; Series: Analysis['Series'] }
 const cache = new Map<string, Result[]>()
-export function useGroups(tab: string, lo: number, hi: number, filter: Filter) {
-  const [semantic, setSemantic] = useState(segments.length > 0)
-  const [selectedMetric, setMetric] = useState<Metric>('frequency')
+export function useGroups(
+  tab: string,
+  lo: number,
+  hi: number,
+  filter: Filter,
+  query: URLSearchParams,
+  params: Record<string, string | undefined>,
+  update: Update,
+) {
+  const semantic = segments.length > 0 && params.mode !== 'devices'
+  const selectedMetric =
+    (Object.keys(metrics).find((k) => k === query.get('metric')) as Metric | undefined) ?? 'frequency'
+  const setMetric = (metric: Metric) => update({ metric })
+  function path(next: string, id?: string, mode = semantic) {
+    return (
+      '/groups/' +
+      (mode ? 'population' : 'devices') +
+      '/' +
+      slugs[next] +
+      (id ? '/' + encodeURIComponent(id) : '')
+    )
+  }
   const [devices, setDevices] = useState(() => readGroups(deviceKey))
   const [activities, setActivities] = useState(() => readGroups(activityKey))
   const saved = semantic ? activities : devices
@@ -99,13 +133,40 @@ export function useGroups(tab: string, lo: number, hi: number, filter: Filter) {
   const blank = semantic ? activityBlank : deviceBlank
   const [deviceDraft, setDeviceDraft] = useState<Group>(deviceBlank)
   const [activityDraft, setActivityDraft] = useState<Group>(activityBlank)
-  const draft = semantic ? activityDraft : deviceDraft
+  const edited = semantic ? activityDraft : deviceDraft
+  const shared = params.groupId && linkedGroup(query.get('rule'), params.groupId, '', semantic)
+  const local = saved.find((g) => g.id === params.groupId)
+  const draft = edited.id === (params.groupId ?? '') ? edited : (local ?? (shared || blank))
   const setDraft = semantic ? setActivityDraft : setDeviceDraft
-  const [ids, setIDs] = useState(['all', 'short'])
+  const ids = [query.get('a') ?? 'all', query.get('b') ?? 'short']
+  function setIDs([a, b]: string[]) {
+    const left = choices.find((g) => g.id === a)
+    const right = left && partners(left).find((g) => g.id === b)
+    update({ a, b, left: definition(left), right: definition(right) })
+  }
   const [failed, setFailed] = useState(false)
   const context = fromFilter(filter)
-  const [pin, setPin] = useState<Group>()
-  const choices = !semantic && pin ? [...saved, pin] : saved
+  const pin = linkedGroup(query.get('pin'), 'pin', query.get('pinLabel')?.slice(0, 160) || 'Przypięte', false)
+  const setPin = (group?: Group) =>
+    update({
+      pin: definition(group),
+      pinLabel: group?.name,
+      ...(!group && ids.includes('pin')
+        ? { a: undefined, b: undefined, left: undefined, right: undefined }
+        : {}),
+    })
+  const choices = !semantic && pin ? [...saved, pin] : [...saved]
+  for (const [index, key] of ['left', 'right'].entries()) {
+    const id = ids[index]
+    const pos = choices.findIndex((g) => g.id === id)
+    const group = linkedGroup(
+      query.get(key),
+      id,
+      choices[pos]?.name ?? 'Grupa ' + (index ? 'B' : 'A'),
+      semantic,
+    )
+    if (group) choices[pos < 0 ? choices.length : pos] = group
+  }
   const a = choices.find((g) => g.id === ids[0]) ?? choices[0]
   const partners = (group: Group) => choices.filter((g) => compatible(group, g, schema))
   const candidates = a ? partners(a) : []
@@ -113,11 +174,11 @@ export function useGroups(tab: string, lo: number, hi: number, filter: Filter) {
   const pair = tab === 'Porównanie' && a && b ? [a, b] : undefined
   const groups = pair ?? (tab === 'Kreator grup' ? [draft] : [])
   const unfiltered = groups.every((g) => allVisits(g.root))
-  const metric =
-    (selectedMetric === 'morning' || selectedMetric === 'parks') && !unfiltered ? 'frequency' : selectedMetric
+  const metric = selectedMetric
+  const blocked = semantic && !unfiltered && (metric === 'morning' || metric === 'parks')
   const invalid = !groups.every(valid)
   const body =
-    groups.length && !invalid
+    groups.length && !invalid && !blocked
       ? JSON.stringify(
           groups.map(({ segment, root }) =>
             segment
@@ -130,14 +191,16 @@ export function useGroups(tab: string, lo: number, hi: number, filter: Filter) {
           ),
         )
       : ''
-  const path =
+  const endpoint =
     '/api/v1/groups' + (semantic ? '/activity' : '') + '?from=' + hours[lo] + '&until=' + (hours[hi] + hour)
   function switchMode(next: boolean) {
     if (next === semantic) return
-    setSemantic(next)
-    setIDs(next ? [] : ['all', 'short'])
+    update(
+      { a: undefined, b: undefined, left: undefined, right: undefined },
+      path(tab || 'Grupy', undefined, next),
+    )
   }
-  const key = path + body
+  const key = endpoint + body
   const [response, setResponse] = useState<{ key: string; results?: Result[] }>()
   const [retry, setRetry] = useState(0)
   useEffect(() => {
@@ -150,7 +213,7 @@ export function useGroups(tab: string, lo: number, hi: number, filter: Filter) {
     const controller = new AbortController()
     const timer = setTimeout(async () => {
       try {
-        const res = await apiFetch(path, {
+        const res = await apiFetch(endpoint, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body,
@@ -170,7 +233,7 @@ export function useGroups(tab: string, lo: number, hi: number, filter: Filter) {
       clearTimeout(timer)
       controller.abort()
     }
-  }, [body, key, path, retry])
+  }, [body, key, endpoint, retry])
   const current = body && response?.key === key ? response : undefined
   function persist(next: Group[]) {
     try {
@@ -182,18 +245,21 @@ export function useGroups(tab: string, lo: number, hi: number, filter: Filter) {
     if (draft.id && !next.some((g) => g.id === draft.id)) setDraft(blank)
     setSaved(next)
   }
-  const next = saveGroup(saved, draft)
+  const next = saveGroup(saved, shared && !local ? { ...draft, id: '' } : draft)
   function save() {
     if (!next || !current?.results) return
-    if (!draft.id) {
+    if (!draft.id || (shared && !local)) {
       const id = crypto.randomUUID()
       next[next.length - 1].id = id
-      setIDs([id, a?.id])
+      update({ a: id, b: a?.id, left: definition(next.at(-1)), right: definition(a) })
     }
     persist(next)
     setDraft(blank)
   }
   return {
+    path,
+    definition,
+    blocked,
     unfiltered,
     semantic,
     switchMode,
@@ -216,6 +282,7 @@ export function useGroups(tab: string, lo: number, hi: number, filter: Filter) {
     pair,
     a,
     b,
+    ids,
     setIDs,
     results: semantic
       ? undefined

@@ -9,7 +9,9 @@ import (
 func TestHistoryRange(t *testing.T) {
 	files := map[string]json.RawMessage{
 		"profile": []byte(`{"evidence_path":"proof","places":[{"place_id":"a","lon_deg":-73.99,"lat_deg":40.75},{"place_id":"unused","lon_deg":-73.98,"lat_deg":40.75}],"predictions":[{"decision_ms":100,"candidate_id":"unused"},{"decision_ms":90000000}]}`),
-		"events": []byte(`{"visits":[{"place_id":"a","start_ms":0,"end_ms":1100},{"place_id":"a","start_ms":89999000,"end_ms":90001000}],"trips":[
+		"events": []byte(`{"visits":[{"start_ms":100,"end_ms":200},{"place_id":"a","start_ms":0,"end_ms":100},
+ {"place_id":"a","start_ms":90000000,"end_ms":90001000},{"place_id":"a","start_ms":300},
+ {"place_id":"a","start_ms":0,"end_ms":1100},{"place_id":"a","start_ms":89999000,"end_ms":90001000}],"trips":[
  {"origin":"a","destination":"b","start_ms":10,"end_ms":101,"from_visit_id":"v"},
  {"origin":"a","destination":"b","start_ms":110,"end_ms":200},
  {"origin":"a","destination":"b","start_ms":86400000,"end_ms":86400100},
@@ -23,6 +25,10 @@ func TestHistoryRange(t *testing.T) {
 		t.Fatal(err)
 	}
 	events := result["events"].(map[string]any)
+	visits := events["visits"].([]stay)
+	if len(visits) != 2 || visits[0] != (stay{"a", 100, 1100, true, false}) || visits[1] != (stay{"a", 89999000, 90000000, false, true}) {
+		t.Fatal("wrong visit clipping")
+	}
 	repeats := events["recurring"].([]recurring)
 	if len(events["trips"].([]trip)) != 3 || len(repeats) != 1 || repeats[0].Days != 2 || repeats[0].Trips != 2 {
 		t.Fatal("wrong departures")

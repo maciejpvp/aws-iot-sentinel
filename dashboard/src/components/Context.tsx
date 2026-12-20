@@ -1,4 +1,9 @@
-import { Questions } from '../views/PopulationActivity'
+import { Link } from 'react-router'
+import { availableViews, type View } from '../routes'
+import { Combobox } from '../components/ui/Combobox'
+import { RangePicker } from './Timeline'
+import { period, workspace } from '../lib/release'
+import { layers, type Layer } from '../lib/spatial'
 import { useState } from 'react'
 import {
   LayoutDashboard,
@@ -13,9 +18,9 @@ import {
   Plus,
   Pin,
   X,
-  SlidersHorizontal,
+  RotateCcw,
 } from 'lucide-react'
-import { groupTabs, type GroupTab, type Dashboard, type View } from '../hooks/useDashboard'
+import { groupTabs, type GroupTab, type Dashboard } from '../hooks/useDashboard'
 import {
   categories,
   cohorts,
@@ -39,7 +44,15 @@ export const views = {
   map: ['Mapa', Map],
   forecast: ['Prognozy', ChartSpline],
 } as const
-type Saved = { filter: Filter; range: [number, number]; view: View; tab?: GroupTab }
+type Saved = {
+  url?: string
+  filter: Filter
+  range: [number, number]
+  view: View
+  tab?: GroupTab
+  layer?: Layer
+  section?: string
+}
 export function Context({ d }: { d: Dashboard }) {
   const key = [
     'sentinel.views',
@@ -53,8 +66,11 @@ export function Context({ d }: { d: Dashboard }) {
     try {
       const values: Saved[] = JSON.parse(sessionStorage.getItem(key) ?? '[]')
       return values.filter(
-        ({ filter: f, range: [lo, hi], view, tab }) =>
-          Object.hasOwn(views, view) &&
+        ({ filter: f, range: [lo, hi], view, tab, layer, section }) =>
+          (section === undefined || typeof section === 'string') &&
+          (!layer || Object.hasOwn(layers, layer)) &&
+          (!f.region || landmarks.some(([r]) => r === f.region)) &&
+          availableViews(!!manifest).includes(view) &&
           (!tab || groupTabs.includes(tab)) &&
           hours[lo] &&
           hours[hi] &&
@@ -79,94 +95,55 @@ export function Context({ d }: { d: Dashboard }) {
     }
   }
   const f = d.filter
-  const current: Saved = { filter: f, range: [d.lo, d.hi], view: d.view, tab: d.tab }
-  const fields = (Object.keys(f) as (keyof Filter)[]).filter((k) => f[k])
-  const reset = () => d.focus({}, undefined, undefined, d.view, 'Grupy')
+  const current: Saved = {
+    url: d.currentURL,
+    filter: f,
+    range: [d.lo, d.hi],
+    view: d.view,
+    tab: d.tab,
+    layer: d.layer,
+    section: d.section,
+  }
   return (
     <>
       <div className="section">
         <h3>Analiza</h3>
         <nav>
-          {(Object.keys(views) as View[]).map((k) => {
+          {availableViews(!!manifest).map((k) => {
             const [name, Icon] = views[k]
-            if (!manifest && ['people', 'links', 'flows'].includes(k)) return null
             return (
-              <button key={k} aria-current={d.view === k ? 'page' : undefined} onClick={() => d.navigate(k)}>
+              <Link
+                key={k}
+                to={d.href(k)}
+                aria-current={d.view === k ? 'page' : undefined}
+                title={name}
+                aria-label={name}
+                onClick={(event) => {
+                  if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+                  event.preventDefault()
+                  d.navigate(k)
+                }}
+              >
                 <Icon />
-                {name}
-              </button>
+                <span>{name}</span>
+              </Link>
             )
           })}
         </nav>
       </div>
-      {d.view === 'groups' && d.groups.semantic ? (
-        <Questions d={d} />
-      ) : (
+      <button className="action border-none" onClick={d.reset}>
+        <RotateCcw size={15} />
+        Widok początkowy
+      </button>
+      {(d.groups.context || d.groups.pin) && (
         <section className="section">
-          <h3 className="between">
-            <span className="flex gap-2 items-center">
-              <SlidersHorizontal size={14} />
-              Filtry
-            </span>
-            {!!fields.length && (
-              <button className="text-primary normal-case tracking-normal" onClick={reset}>
-                Wyczyść
-              </button>
-            )}
-          </h3>
-          {fields.map((k) => (
-            <button
-              key={k}
-              className="chip between w-full"
-              onClick={() => (k === 'device' ? reset() : d.focus({ ...f, [k]: undefined }))}
-            >
-              {label({ [k]: f[k] })}
-              <X size={12} />
-            </button>
-          ))}
-          {(
-            [
-              ['cohort', 'Grupa', Object.entries(cohorts).map(([id, c]) => [id, c.Name])],
-              ['region', 'Rejon', landmarks.map(([r]) => [r, r])],
-              [
-                'movement',
-                'Przemieszczenie netto',
-                Object.entries(categories).map(([id, c]) => [id, c.label]),
-              ],
-            ] as const
-          ).map(
-            ([k, name, options]) =>
-              options.length > 0 && (
-                <label className="block subtle" key={k}>
-                  {name}
-                  <select
-                    className="field"
-                    value={f[k] ?? ''}
-                    onChange={(e) =>
-                      d.focus(
-                        { ...f, device: undefined, [k]: e.target.value || undefined },
-                        undefined,
-                        undefined,
-                        k === 'cohort' || d.phone ? 'overview' : d.view,
-                      )
-                    }
-                  >
-                    <option value="">Wszystkie</option>
-                    {options.map(([id, text]) => (
-                      <option key={id} value={id}>
-                        {text}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              ),
-          )}
           {d.groups.context && (
             <button
               className="action"
               onClick={() => {
                 d.groups.setPin({ id: 'pin', name: 'Przypięte · ' + label(f), root: d.groups.context! })
-                if (!d.groups.semantic) d.groups.setIDs([d.groups.saved[0]?.id, 'pin'])
+                if (!d.groups.semantic)
+                  d.update({ a: d.groups.saved[0]?.id, b: 'pin', left: undefined, right: undefined })
               }}
             >
               <Pin size={14} /> Przypnij do porównania
@@ -177,9 +154,11 @@ export function Context({ d }: { d: Dashboard }) {
               <button
                 className="jump"
                 onClick={() => {
-                  d.groups.switchMode(false)
-                  d.groups.setIDs(['all', 'pin'])
                   d.focus(d.phone ? {} : f, undefined, undefined, 'groups', 'Porównanie')
+                  d.update(
+                    { a: 'all', b: 'pin', left: undefined, right: undefined },
+                    d.groups.path('Porównanie', undefined, false),
+                  )
                   d.setExpanded(true)
                 }}
               >
@@ -195,20 +174,34 @@ export function Context({ d }: { d: Dashboard }) {
       <section className="section">
         <h3 className="between">
           Zapisane widoki
-          <button aria-label="Zapisz widok" onClick={() => save([...saved, current])}>
+          <button
+            aria-label="Zapisz widok"
+            disabled={!!f.device}
+            title={f.device ? 'Zamknij profil przed zapisaniem widoku' : undefined}
+            onClick={() => save([...saved, current])}
+          >
             <Plus size={16} />
           </button>
         </h3>
-        {!saved.length && (
-          <button className="action" onClick={() => save([current])}>
-            <Bookmark size={14} />
-            Zapisz bieżący widok
-          </button>
+        {f.device ? (
+          <p className="subtle">Zamknij profil, aby zapisać widok bez identyfikatora.</p>
+        ) : (
+          !saved.length && (
+            <button className="action" onClick={() => save([current])}>
+              <Bookmark size={14} />
+              Zapisz bieżący widok
+            </button>
+          )
         )}
-        {saved.map(({ view, filter, range, tab }, i) => (
+        {saved.map(({ view, filter, range, tab, layer, section, url }, i) => (
           <div className="between saved" key={i}>
             <Row
-              title={views[view][0] + (tab && tab !== 'Grupy' ? ' · ' + tab : '')}
+              title={
+                views[view][0] +
+                (layer && layer !== 'regions' ? ' · ' + layers[layer] : '') +
+                (tab && tab !== 'Grupy' ? ' · ' + tab : '') +
+                (section ? ' · ' + section : '')
+              }
               sub={
                 label(filter) +
                 ' · ' +
@@ -217,14 +210,19 @@ export function Context({ d }: { d: Dashboard }) {
                 date(hours[range[1]]).slice(0, -5)
               }
               onClick={() =>
-                filter.device
-                  ? d.selectPhone(
-                      phones.find((p) => p.id === filter.device)!,
-                      true,
-                      range,
-                      view,
-                    )
-                  : d.focus(filter, undefined, range, view, tab ?? 'Grupy')
+                typeof url === 'string'
+                  ? d.restoreURL(url)
+                  : filter.device
+                    ? d.selectPhone(
+                        phones.find((p) => p.id === filter.device)!,
+                        true,
+                        range,
+                        view,
+                      )
+                    : d.focus(filter, undefined, range, view, tab ?? 'Grupy', {
+                        layer: layer ?? 'regions',
+                        subsection: section ?? '',
+                      })
               }
             />
             <button aria-label="Usuń widok" onClick={() => save(saved.filter((_, j) => j !== i))}>
@@ -235,5 +233,82 @@ export function Context({ d }: { d: Dashboard }) {
         {failed && <p role="alert">Widoki dostępne do odświeżenia.</p>}
       </section>
     </>
+  )
+}
+
+export function Scope({ d }: { d: Dashboard }) {
+  const f = d.filter
+  const group = d.view === 'groups'
+  const fields = (Object.keys(f) as (keyof Filter)[]).filter((k) => f[k])
+  const periodOnly = d.periodOnly || d.weekly
+  return (
+    <div className="pagehead">
+      <RangePicker d={d} />
+      {!group &&
+        !d.phone &&
+        (
+          [
+            ['region', 'Rejon', landmarks.map(([r]) => [r, r])],
+            ['cohort', 'Populacja', Object.entries(cohorts).map(([id, c]) => [id, c.Name])],
+            ['movement', 'Ruch netto', Object.entries(categories).map(([id, c]) => [id, c.label])],
+          ] as const
+        ).map(
+          ([k, name, options]) =>
+            options.length > 0 && (
+              <Combobox
+                key={k}
+                className="scope"
+                data-active={!!f[k]}
+                aria-label={name}
+                value={f[k] ?? ''}
+                title={f[k] ? label({ [k]: f[k] }) : name}
+                onValueChange={(next) => d.applyFilter({ [k]: next || undefined })}
+                options={[
+                  {
+                    value: '',
+                    label:
+                      k === 'region' ? 'Wszystkie rejony' : k === 'cohort' ? 'Cała populacja' : 'Ruch netto',
+                  },
+                  ...options.map(([value, label]) => ({ value, label })),
+                ]}
+              />
+            ),
+        )}
+      {group && (
+        <span className="subtle">
+          {d.weekly ? 'Pełne tygodnie' : 'Godziny'} · filtry populacji poza raportem
+        </span>
+      )}
+      {fields
+        .filter((k) => group || !['region', 'cohort', 'movement'].includes(k))
+        .map((k) => (
+          <button
+            className="chip"
+            key={k}
+            aria-label={'Usuń filtr · ' + label({ [k]: f[k] })}
+            onClick={() => d.focus({ ...f, [k]: undefined })}
+          >
+            <span className="truncate">{label({ [k]: f[k] })}</span>
+            <X size={14} />
+          </button>
+        ))}
+      {fields.length > 0 && (
+        <button className="jump" onClick={() => d.focus({})}>
+          Wyczyść filtry
+        </button>
+      )}
+      {!periodOnly && (
+        <span className="scope-time">
+          {date(d.now).slice(0, -5)} · godz. {period(d.slot)} <span>Nowy Jork</span>
+        </span>
+      )}
+      {periodOnly && <span className="scope-time">Cały okres · Nowy Jork</span>}
+      {d.restricted && !group && (
+        <span className="subtle">
+          Tylko agregaty ≥ {workspace.minimum} osób · GPS i skupiska niedostępne. Luki oznaczają brak danych
+          lub ukryty wynik.
+        </span>
+      )}
+    </div>
   )
 }

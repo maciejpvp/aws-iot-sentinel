@@ -1,4 +1,4 @@
-import { useMemo, useLayoutEffect, useRef, useState } from 'react'
+import { useMemo } from 'react'
 import {
   ArrowUpRight,
   MapPin,
@@ -15,7 +15,6 @@ import {
 } from 'lucide-react'
 import {
   boundary,
-  landmarks,
   categories,
   number,
   pct,
@@ -31,7 +30,7 @@ import {
 import type { Dashboard } from '../hooks/useDashboard'
 import { PlaceIcon, Row, Stat } from '../components/Details'
 import { label } from '../components/Relations'
-import { drawBase, viewport, initial } from '../lib/map'
+import { Help } from '../components/Help'
 import type { ReactNode } from 'react'
 type Props = { d: Dashboard }
 export const ranked = (counts: Record<string, number>) => Object.entries(counts).sort((a, b) => b[1] - a[1])
@@ -39,11 +38,13 @@ export function Card({
   title,
   icon: Icon,
   action,
+  help,
   children,
 }: {
   icon?: LucideIcon
   title: string
   action?: ReactNode
+  help: string
   children: ReactNode
 }) {
   return (
@@ -52,7 +53,10 @@ export function Card({
         <span className="flex items-center gap-2">
           {Icon && <Icon size={16} />} {title}
         </span>
-        {action}
+        <span className="flex items-center gap-1">
+          {action}
+          <Help name={title.toLowerCase()}>{help}</Help>
+        </span>
       </h2>
       {children}
     </section>
@@ -70,40 +74,83 @@ export function Metrics({ d }: Props) {
   const { sampleNow: s, dist } = d
   const available = useMemo(() => d.series.filter((v) => v.Total >= 0).length, [d.series])
   const metrics = [
-    ['Telefony z pomiarem', s.Total, Users, 'var(--color-primary)', 'people'],
-    ['Rejony z pomiarem', Object.keys(dist.Areas).length, MapPinned, 'var(--geo)', 'places'],
-    ['Skupiska', dist.Clusters.length, Layers, 'var(--geo)', 'map'],
-    ['Dostępne godziny', available, Clock3, 'var(--color-primary)', 'groups'],
+    [
+      d.restricted ? 'Osoby w godzinie' : 'Telefony z pomiarem',
+      s.Total,
+      Users,
+      undefined,
+      d.restricted
+        ? 'Właściciel z co najmniej jednym pasującym telefonem liczy się raz w godzinie. Kreska oznacza brak lub ukryty wynik.'
+        : 'Każdy widoczny telefon z pomiarem liczymy raz w wybranej godzinie. Mianownik to cały katalog symulacji.',
+    ],
+    [
+      'Rejony',
+      Object.keys(d.restricted ? d.data.Regions : dist.Areas).length,
+      MapPinned,
+      'regions',
+      d.restricted
+        ? 'Liczba widocznych rejonów w okresie. Ta sama osoba może pojawić się w kilku rejonach.'
+        : 'Liczba przybliżonych rejonów zajętych według ostatniego pomiaru telefonu w tej godzinie.',
+    ],
+    [
+      'Skupiska',
+      dist.Clusters.length,
+      Layers,
+      'clusters',
+      d.restricted
+        ? 'Ochrona grup wieku wyklucza wybór pól i skupisk.'
+        : 'Liczba skupisk w godzinie · ' +
+          dist.Clusters.length +
+          '. Sąsiadujące zajęte pola 250 × 250 m tworzą jeden obszar, także gdy stykają się narożnikami. Skupisko może obejmować kilka rejonów.',
+    ],
+    [
+      'Dostępne godziny',
+      available,
+      Clock3,
+      undefined,
+      'Godziny z widocznym wynikiem podzielone przez wszystkie godziny zakresu. Brak wyniku nie jest zerem.',
+    ],
   ] as const
   return (
-    <div className="metrics">
-      {metrics.map(([name, value, Icon, color, target], i) => (
-        <button
-          key={name}
-          className="card"
-          onClick={() => {
-            d.navigate(!manifest && i === 0 ? 'groups' : target)
-          }}
-        >
-          <span className="flex items-center gap-2 subtle">
-            <Icon size={16} color={color} />
-            {name}
-          </span>
-          <div className="mt-2">
-            <strong key={value} className="reveal">
-              {s.Total < 0 && i !== 3 ? '—' : number(value)}
-            </strong>
-            <span className="subtle ml-2">
+    <section className="metrics">
+      {metrics.map(([name, value, Icon, layer, help], i) => {
+        const blocked = d.restricted && i === 2
+        const period = i === 3 || (d.restricted && i === 1)
+        const content = (
+          <>
+            <span className="flex items-center gap-2">
+              <Icon size={15} />
+              {name}
+            </span>
+            <span className="metric-value">
+              <strong>
+                {blocked || (!period && s.Total < 0) || (d.restricted && i === 1 && !value)
+                  ? '—'
+                  : number(value)}
+              </strong>
               {i === 3
                 ? '/ ' + d.series.length
-                : i === 0 && phones.length && !Object.values(d.filter).some(Boolean)
+                : i === 0 && phones.length && !d.restricted && !Object.values(d.filter).some(Boolean)
                   ? '/ ' + phones.length
                   : ''}
+              <small>{blocked ? 'Niedostępne' : period ? 'Cały okres' : boundary(s.HourMS)}</small>
             </span>
+          </>
+        )
+        return (
+          <div key={name}>
+            {layer && !blocked ? (
+              <button aria-pressed={d.layer === layer} onClick={() => d.changeLayer(layer)}>
+                {content}
+              </button>
+            ) : (
+              <div>{content}</div>
+            )}
+            <Help name={name.toLowerCase()}>{help}</Help>
           </div>
-        </button>
-      ))}
-    </div>
+        )
+      })}
+    </section>
   )
 }
 export function Movement({ d }: Props) {
@@ -113,10 +160,13 @@ export function Movement({ d }: Props) {
     key,
     count: d.dist.Counts[key] ?? 0,
   }))
-  const choose = (movement: string) =>
-    d.focus({ ...d.filter, device: undefined, movement }, undefined, undefined, 'groups')
+  const choose = (movement: string) => d.applyFilter({ movement })
   return (
-    <Card title="Przemieszczenie netto" action={<span className="subtle">{boundary(s.HourMS)}</span>}>
+    <Card
+      help="Telefon trafia do jednej klasy według skrajnych próbek w godzinie. Odstęp poniżej 30 min oznacza brak pełnej klasyfikacji. Środek pokazuje procent wśród sklasyfikowanych."
+      title="Przemieszczenie netto"
+      action={<span className="subtle">{boundary(s.HourMS)}</span>}
+    >
       <div className="distribution">
         <svg viewBox="0 0 110 110" aria-label="Udziały przemieszczeń">
           <circle cx="55" cy="55" r="44" stroke="var(--color-muted)" strokeWidth="13" fill="none" />
@@ -159,6 +209,7 @@ export function Movement({ d }: Props) {
             <button
               key={key}
               className="flex items-center gap-2 w-full py-2 hover:text-primary"
+              title={'Filtruj ruch · ' + label}
               disabled={!count}
               onClick={() => choose(key)}
             >
@@ -193,33 +244,22 @@ export function Bars({ rows, select }: { rows: [string, number][]; select: (key:
     </div>
   )
 }
-export function Regions({ d, all = false }: Props & { all?: boolean }) {
-  return (
-    <Card
-      icon={MapPin}
-      title={d.restricted ? 'Osoby według rejonu' : 'Telefony według rejonu'}
-      action={!all && <Jump onClick={() => d.navigate('places')}>Wszystkie</Jump>}
-    >
-      <p className="subtle text-[11px]">
-        {d.restricted ? 'Wybrany okres · osoby mogą się powtarzać' : period(d.slot) + ' · ostatni pomiar'}
-      </p>
-      <Bars
-        rows={ranked(d.restricted ? d.data.Regions : d.dist.Areas).slice(0, all ? undefined : 7)}
-        select={(region) =>
-          d.focus({ ...d.filter, device: undefined, region }, undefined, undefined, 'places')
-        }
-      />
-    </Card>
-  )
-}
 export function Flows({ d, all = false }: Props & { all?: boolean }) {
-  const routes = d.data.Routes
+  const routes =
+    all && d.section !== 'Wszystkie'
+      ? d.data.Routes.filter((r) => categories[r.Movement].label === d.section)
+      : d.data.Routes
   return (
     <Card
       icon={Route}
-      title="Przejścia między rejonami · okres"
+      title="Przejścia między rejonami · cały okres"
+      help="Liczymy przejścia telefonów między różnymi rejonami w godzinach z przemieszczeniem netto od 100 m. Jeden telefon może wystąpić wielokrotnie. Kliknięcie przenosi filtry do przeglądu."
       action={!all && <Jump onClick={() => d.navigate('flows')}>Wszystkie</Jump>}
     >
+      <p className="subtle mb-3">
+        Malejąco według liczby przejść · ten sam telefon może wystąpić wiele razy. Wybierz wiersz, aby
+        filtrować przegląd.
+      </p>
       <div className="flows">
         <div>
           <span>Początek</span>
@@ -231,24 +271,25 @@ export function Flows({ d, all = false }: Props & { all?: boolean }) {
         {routes.slice(0, all ? undefined : 3).map((r) => (
           <button
             key={r.From + r.To + r.Movement}
-            onClick={() =>
-              d.focus(
-                { ...d.filter, device: undefined, origin: r.From, region: r.To, movement: r.Movement },
-                undefined,
-                undefined,
-                'overview',
-              )
-            }
+            onClick={() => d.applyFilter({ origin: r.From, region: r.To, movement: r.Movement }, 'overview')}
           >
             <span>{r.From}</span>
-            <span className="route">
-              <span style={{ width: (100 * r.Count) / routes[0].Count + '%' }} />
+            <span className="text-primary" aria-label="do">
+              →
             </span>
             <span>{r.To}</span>
             <span>
               <i style={{ background: categories[r.Movement].color }} /> {categories[r.Movement].label}
             </span>
-            <b>{r.Count}</b>
+            <b className="flex items-center justify-end gap-3">
+              <span className="bg-muted h-1.5 flex-1">
+                <span
+                  className="block h-full bg-primary"
+                  style={{ width: (100 * r.Count) / routes[0].Count + '%' }}
+                />
+              </span>
+              <span className="min-w-8">{number(r.Count)}</span>
+            </b>
           </button>
         ))}
       </div>
@@ -260,12 +301,13 @@ export function Flows({ d, all = false }: Props & { all?: boolean }) {
 }
 export function Forecast({ d }: Props) {
   const { sampleNow: s, data } = d
-  const scale = Math.max(s.Moving, s.High ?? 0, 1)
+  const scale = Math.max(s.Moving, s.High ?? 0, s.Forecast ?? 0, 1)
   const spikes = useMemo(() => d.series.filter((v) => v.P != null && v.P <= 0.05), [d.series])
   return (
     <Card
       icon={ChartColumn}
       title="Przemieszczenie netto ≥100 m"
+      help="Obserwacja to liczba sklasyfikowanych telefonów lub osób z ruchem ≥100 m w godzinie. Prognoza to średnia dla tej godziny z poprzednich 28 dni, minimum 7. P10 i P90 to percentyle historii."
       action={
         <Jump
           onClick={() => {
@@ -315,9 +357,8 @@ export function Forecast({ d }: Props) {
             </div>
           </>
         )}
-        <Stat label={d.restricted ? 'Prognoza / osoby' : 'Prognoza / telefony'}>
-          {number(s.Forecast, 1)} / {s.Classified ? s.Moving : '—'}
-        </Stat>
+        <Stat label={d.restricted ? 'Prognoza · osoby' : 'Prognoza · telefony'}>{number(s.Forecast, 1)}</Stat>
+        {s.Forecast == null && <Stat label="Obserwacja">{s.Classified ? s.Moving : '—'}</Stat>}
         <Stat label={s.Total < 0 ? 'Historia niedostępna' : 'P10–P90 · ' + s.N + ' dni'}>
           {number(s.Low)} – {number(s.High)}
         </Stat>
@@ -329,6 +370,10 @@ export function Forecast({ d }: Props) {
         <h2 className="flex items-center gap-2">
           <TriangleAlert size={15} />
           Górne 5% · ranga historyczna
+          <Help name="rangę historyczną">
+            Do liczby wcześniejszych obserwacji co najmniej tak wysokich dodajemy 1 i dzielimy przez liczbę
+            próbek powiększoną o 1. Próg 5% jest opisowy.
+          </Help>
         </h2>
         <p className="subtle text-[11px]">
           Tylko godziny ze sklasyfikowanymi obserwacjami. Średnia i P10–P90 z tej godziny w poprzednich 28
@@ -353,7 +398,7 @@ export function Forecast({ d }: Props) {
   )
 }
 export function Locations({ d, all = false }: Props & { all?: boolean }) {
-  const [category, setCategory] = useState('')
+  const category = d.query.get('category') ?? ''
   const { rows, kinds, total } = useMemo(() => {
     const rows = ranked(d.data.Visits)
     const counts: Record<string, number> = {}
@@ -371,6 +416,7 @@ export function Locations({ d, all = false }: Props & { all?: boolean }) {
     <Card
       icon={MapPin}
       title="Obecność w pobliżu miejsc"
+      help="Telefonogodziny w wybranym okresie z postojem przez co najmniej 5 min w promieniu 80 m od punktu OSM. Bliskość nie potwierdza wizyty w budynku."
       action={!all && <Jump onClick={() => d.navigate('places')}>Wszystkie</Jump>}
     >
       <p className="subtle text-[11px]">Telefonogodziny w okresie · bliskość nie potwierdza wejścia</p>
@@ -388,7 +434,7 @@ export function Locations({ d, all = false }: Props & { all?: boolean }) {
                 aria-pressed={kind === active}
                 className="text-[11px] aria-pressed:underline"
                 title={number(count) + ' telefonogodz.'}
-                onClick={() => setCategory(kind === active ? '' : kind)}
+                onClick={() => d.update({ category: kind === active ? undefined : kind })}
               >
                 <i style={{ background: 'var(--geo)', opacity: 1 - i * 0.15 }} /> {kind} {pct(count / total)}
               </button>
@@ -409,9 +455,7 @@ export function Locations({ d, all = false }: Props & { all?: boolean }) {
               </span>
             }
             value={number(count)}
-            onClick={() =>
-              d.focus({ ...d.filter, device: undefined, place: id }, undefined, undefined, 'links')
-            }
+            onClick={() => d.applyFilter({ place: id }, 'links')}
           />
         ))}
       {!Object.keys(d.data.Visits).length && <p className="subtle">Brak postojów blisko punktów OSM.</p>}
@@ -421,7 +465,11 @@ export function Locations({ d, all = false }: Props & { all?: boolean }) {
 export function Ages({ d }: Props) {
   const rows = ranked(d.data.Related)
   return (
-    <Card icon={Users} title="Grupy wieku">
+    <Card
+      icon={Users}
+      title="Grupy wieku"
+      help="Każdego właściciela liczymy raz w danym paśmie wieku w okresie. Pasma nakładają się. Małe grupy mogą być ukryte."
+    >
       <Bars
         rows={rows.map(([k, n]) => [cohorts[k].Name, n])}
         select={(name) =>
@@ -439,96 +487,16 @@ export function Ages({ d }: Props) {
     </Card>
   )
 }
-export function Geography({ d }: Props) {
-  const ref = useRef<HTMLCanvasElement>(null)
-  const [size, setSize] = useState([0, 0])
-  const [w, h] = size
-  const camera = { ...initial, z: 0.81 }
-  const frame = viewport(camera, w, h, d.dark)
-  const counts = d.restricted ? d.data.Regions : d.dist.Areas
-  useLayoutEffect(() => {
-    const canvas = ref.current!
-    const observer = new ResizeObserver(([entry]) => {
-      const { width, height } = entry.contentRect
-      if (!width || !height) return
-      canvas.width = width * 2
-      canvas.height = height * 2
-      const ctx = canvas.getContext('2d')!
-      ctx.scale(2, 2)
-      drawBase(ctx, viewport(camera, width, height, d.dark))
-      setSize([width, height])
-    })
-    observer.observe(canvas)
-    return () => observer.disconnect()
-  }, [d.dark])
-  return (
-    <Card
-      title={
-        d.restricted
-          ? 'Osoby w rejonach · cały okres'
-          : 'Rozmieszczenie telefonów · ' + boundary(d.sampleNow.HourMS)
-      }
-      icon={MapPinned}
-      action={<Jump onClick={() => d.navigate('map')}>Mapa</Jump>}
-    >
-      <div className="region-map">
-        <canvas ref={ref} className="absolute inset-0 w-full h-full" />
-        {w > 0 &&
-          landmarks.map(([region, lon, lat]) => {
-            const n = counts[region]
-            if (!n) return null
-            const [left, top] = frame.project([lon, lat])
-            const size = Math.min(8, h / 39) * Math.sqrt(n)
-            return (
-              <button
-                key={region}
-                aria-label={region + ' · ' + n}
-                style={{ left, top, width: size, height: size }}
-                onClick={() =>
-                  d.focus(
-                    { ...d.filter, device: undefined, region },
-                    undefined,
-                    undefined,
-                    'places',
-                  )
-                }
-              >
-                {size >= 19 && n}
-                <span
-                  className="panel text-foreground absolute p-1.5 whitespace-nowrap"
-                  style={{
-                    left: left > w / 2 ? 'auto' : 0,
-                    right: left > w / 2 ? 0 : 'auto',
-                    top: top > h / 2 ? 'auto' : '100%',
-                    bottom: top > h / 2 ? '100%' : 'auto',
-                  }}
-                >
-                  {region} · {n}
-                </span>
-              </button>
-            )
-          })}
-        {!Object.keys(counts).length && <span className="panel absolute p-3">Brak dostępnych rejonów</span>}
-        <span className="absolute bottom-1 left-1 bg-card/90 px-1 rounded text-[10px]">
-          © OpenStreetMap contributors
-        </span>
-      </div>
-      <p className="subtle mt-2">
-        Pole koła odpowiada liczbie{' '}
-        {d.restricted ? 'osób w okresie. Osoba może wystąpić w kilku rejonach.' : 'telefonów w godzinie.'}{' '}
-        Położenie jest przybliżone.
-      </p>
-    </Card>
-  )
-}
 export function kind(f: Filter) {
   return f.place
-    ? 'Lokalizacja'
-    : f.region || f.cells
-      ? 'Rejon'
-      : f.cohort || f.movement
-        ? 'Grupa'
-        : 'Populacja'
+    ? 'Miejsce OSM'
+    : f.cells
+      ? 'Pola'
+      : f.region
+        ? 'Rejon'
+        : f.cohort || f.movement
+          ? 'Grupa'
+          : 'Populacja'
 }
 export function ActivityView({ d }: Props) {
   const { filter: f, sampleNow: s } = d
@@ -539,9 +507,15 @@ export function ActivityView({ d }: Props) {
         <div className="flex items-center gap-3">
           <span className="avatar">{place ? <MapPin /> : f.region ? <Radio /> : <Users />}</span>
           <div>
-            <h2 className="text-base">{label(f)}</h2>
+            <h2 className="between">
+              {label(f)}
+              <Help name="aktywność">
+                Każdy telefon lub właściciel w grupie wieku liczy się raz w godzinie. Suma godzin może
+                obejmować ten sam obiekt wielokrotnie.
+              </Help>
+            </h2>
             <p className="subtle">
-              {kind(f)} · {period(d.slot)}
+              {kind(f)} · {date(s.HourMS)} · {period(d.slot)}
             </p>
           </div>
         </div>
@@ -576,7 +550,13 @@ export function ActivityView({ d }: Props) {
         )}
       </section>
       <section className="section">
-        <h3>Jakość obserwacji</h3>
+        <h3 className="between">
+          Jakość obserwacji
+          <Help name="jakość obserwacji">
+            Liczba godzin z co najmniej jedną pełną klasyfikacją w zakresie. Niepełne pomiary są wyłączane z
+            odsetka ruchu.
+          </Help>
+        </h3>
         <Stat label="Godziny z klasyfikacją">
           {d.series.filter((v) => v.Classified > 0).length} / {d.series.length}
         </Stat>
@@ -589,7 +569,7 @@ export function ActivityView({ d }: Props) {
           Tło historyczne
         </button>
       </section>
-      {manifest && <Ages d={d} />}
+      {manifest && !d.restricted && <Ages d={d} />}
       {manifest && !d.restricted && (
         <button className="action m-4" onClick={() => d.navigate('flows')}>
           <Route size={15} />

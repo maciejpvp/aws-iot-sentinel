@@ -1,4 +1,7 @@
-import { ActivitySummary, Measure } from './PopulationActivity'
+import { Combobox } from '../components/ui/Combobox'
+import { Sections } from '../components/Sections'
+import { Help } from '../components/Help'
+import { ActivitySummary, Measure, Questions } from './PopulationActivity'
 import { axes, segmentName } from '../lib/activity'
 import { useState } from 'react'
 import { Plus, Trash2, GitCompare, SlidersHorizontal, Copy, ArrowLeftRight } from 'lucide-react'
@@ -104,52 +107,40 @@ function Editor({
               <Editor segment={segment} node={child} change={replace} depth={depth + 1} />
             ) : (
               <div className="rule-row">
-                <select
+                <Combobox
                   aria-label="Wymiar"
                   value={child.field}
-                  onChange={(e) => replace(first(e.target.value as Rule['field']))}
-                >
-                  {Object.entries(fields)
+                  onValueChange={(next) => replace(first(next as Rule['field']))}
+                  options={Object.entries(fields)
                     .filter(([k]) => available.includes(k))
-                    .map(([v, label]) => (
-                      <option key={v} value={v}>
-                        {label}
-                      </option>
-                    ))}
-                </select>
-                <select
+                    .map(([value, label]) => ({ value, label }))}
+                />
+                <Combobox
                   aria-label="Operator"
                   value={child.op}
-                  onChange={(e) => replace({ ...child, op: e.target.value } as Rule)}
-                >
-                  {operators(child.field)
+                  onValueChange={(next) => replace({ ...child, op: next } as Rule)}
+                  options={operators(child.field)
                     .filter((op) => child.value !== 'Wszystkie' || op === '=')
-                    .map((op) => (
-                      <option key={op} value={op}>
-                        {op === '<>' ? '≠' : op}
-                      </option>
-                    ))}
-                </select>
-                <select
+                    .map((value) => ({ value, label: value === '<>' ? '≠' : value }))}
+                />
+                <Combobox
                   aria-label="Wartość"
                   value={child.value}
-                  onChange={(e) =>
+                  onValueChange={(next) =>
                     replace({
                       ...child,
-                      op: e.target.value === 'Wszystkie' ? '=' : child.op,
-                      value: typeof child.value === 'string' ? e.target.value : +e.target.value,
+                      op: next === 'Wszystkie' ? '=' : child.op,
+                      value: typeof child.value === 'string' ? next : +next,
                     } as Rule)
                   }
-                >
-                  {options[child.field]
+                  options={options[child.field]
                     .toSorted((a, b) => +suggested(child.field, b) - +suggested(child.field, a))
-                    .map((v) => (
-                      <option key={v} value={v}>
-                        {format(child.field, v)}
-                        {!suggested(child.field, v) && ' · brak danych'}
-                      </option>
-                    ))}
-                </select>
+                    .map((value) => ({
+                      value,
+                      label:
+                        format(child.field, value) + (suggested(child.field, value) ? '' : ' · brak danych'),
+                    }))}
+                />
               </div>
             )}
             <Button
@@ -190,6 +181,12 @@ function Editor({
 
 function LoadState({ d }: Props) {
   const g = d.groups
+  if (g.blocked)
+    return (
+      <p role="status">
+        Poranki i parki wymagają wszystkich wizyt. Usuń warunki lub wybierz inną miarę, by obliczyć raport.
+      </p>
+    )
   if (g.invalid) return <p role="alert">Uprość grupę do 64 warunków i bloków łącznie.</p>
   return g.error ? (
     <p role="alert">
@@ -210,7 +207,11 @@ function Builder({ d }: Props) {
   const now = result?.Series[d.slot - d.lo]
   return (
     <div className="duo items-start">
-      <Card title={draft.id ? 'Edytuj grupę' : 'Nowa grupa'} icon={SlidersHorizontal}>
+      <Card
+        help="Warunki opisują zbiór dla wybranego okresu. AND wymaga wszystkich warunków, OR dowolnego. Zapis obejmuje definicję bez wyników."
+        title={draft.id ? 'Edytuj grupę' : 'Nowa grupa'}
+        icon={SlidersHorizontal}
+      >
         <div className="space-y-4">
           <Input
             aria-label="Nazwa grupy"
@@ -223,23 +224,21 @@ function Builder({ d }: Props) {
           {g.semantic && (
             <label className="block">
               Segment populacji
-              <select
+              <Combobox
                 className="field"
-                value={draft.segment}
-                onChange={(e) => setDraft({ ...draft, segment: e.target.value })}
-              >
-                {Object.entries(axes).map(([axis, label]) => (
-                  <optgroup key={axis} label={label}>
-                    {Object.entries(schema!.segments)
-                      .filter(([, s]) => s.Axis === axis)
-                      .map(([id, s]) => (
-                        <option key={id} value={id}>
-                          {segmentName(s)} · {s.Size} osób
-                        </option>
-                      ))}
-                  </optgroup>
-                ))}
-              </select>
+                aria-label="Segment populacji"
+                value={draft.segment ?? ''}
+                onValueChange={(next) => setDraft({ ...draft, segment: next })}
+                options={Object.entries(axes).flatMap(([axis, group]) =>
+                  Object.entries(schema!.segments)
+                    .filter(([, s]) => s.Axis === axis)
+                    .map(([value, s]) => ({
+                      value,
+                      group,
+                      label: segmentName(s) + ' · ' + s.Size + ' osób',
+                    })),
+                )}
+              />
             </label>
           )}
           <Editor segment={draft.segment} node={draft.root} change={(root) => setDraft({ ...draft, root })} />
@@ -283,10 +282,14 @@ function Builder({ d }: Props) {
           )}
         </div>
       ) : (
-        <Card title="Podgląd grupy" action={<span className="subtle">{time(d.now)}</span>}>
+        <Card
+          help="Widoczne telefony w godzinie oraz suma telefonogodzin w wybranym okresie. Małe klasy są pomijane."
+          title="Podgląd grupy"
+          action={<span className="subtle">{time(d.now)}</span>}
+        >
           {result && now ? (
             <div aria-live="polite">
-              <strong className="text-3xl">{now.Total > 0 ? number(now.Total) : '—'}</strong> telefonów w tej
+              <strong className="text-3xl">{now.Total >= 0 ? number(now.Total) : '—'}</strong> telefonów w tej
               godzinie
               <p className="my-2">
                 {rows.length ? number(rows.reduce((n, r) => n + r.Total, 0)) : '—'} telefonogodzin ·{' '}
@@ -315,7 +318,10 @@ function Charts({ d, series }: { d: Dashboard; series: Analysis['Series'][] }) {
   const count = series[0].filter((r) => r.Classified > 0).length
   if (!count)
     return (
-      <Card title="Brak wspólnych godzin">
+      <Card
+        help="Porównujemy tylko godziny z pełną klasyfikacją po obu stronach w zaznaczonym okresie."
+        title="Brak wspólnych godzin"
+      >
         <p>Zmień zakres czasu lub grupę. Pomijamy godziny bez klasyfikacji lub z ukrytym wynikiem.</p>
       </Card>
     )
@@ -325,6 +331,7 @@ function Charts({ d, series }: { d: Dashboard; series: Analysis['Series'][] }) {
     <>
       <Card
         title="Przemieszczenie ≥ 100 m netto"
+        help="Udział telefonogodzin z ruchem od 100 m wśród sklasyfikowanych w godzinach wspólnych dla A i B. Różnica w punktach procentowych."
         action={
           <span>
             {count} / {d.series.length} godz.
@@ -405,22 +412,23 @@ function Comparison({ d }: Props) {
         {[a, b].map((group, i) => (
           <label className="flex-1 min-w-44" key={i}>
             <b style={{ color: colors[i] }}>Grupa {i ? 'B' : 'A'}</b>
-            <select
+            <Combobox
               className="field"
               aria-label={i ? 'Grupa B' : 'Grupa A'}
               value={group?.id ?? ''}
-              onChange={(e) => {
-                setIDs(i ? [a.id, e.target.value] : [e.target.value, b?.id ?? ''])
+              onValueChange={(next) => {
+                setIDs(i ? [a.id, next] : [next, b?.id ?? ''])
                 if (!d.groups.semantic) d.setExpanded(true)
               }}
-            >
-              {!group && <option value="">Brak zgodnej grupy</option>}
-              {(i ? d.groups.partners(a) : choices).map((c) => (
-                <option key={c.id} disabled={!d.groups.partners(c).length} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
+              options={[
+                ...(!group ? [{ value: '', label: 'Brak zgodnej grupy' }] : []),
+                ...(i ? d.groups.partners(a) : choices).map((c) => ({
+                  value: c.id,
+                  disabled: !d.groups.partners(c).length,
+                  label: c.name,
+                })),
+              ]}
+            />
           </label>
         ))}
         <Button
@@ -464,8 +472,10 @@ export function Groups({ d }: Props) {
     return <p role="alert">Uruchom aktualną wersję API, aby korzystać z kreatora grup.</p>
   const blank = g.blank
   function edit(root: Block, name = '', id = '', segment = blank.segment) {
-    g.setDraft({ root, name, id, segment })
-    d.setTab('Kreator grup')
+    const group = { root, name, id, segment }
+    g.setDraft(group)
+    d.update({ rule: id ? g.definition(group) : undefined })
+    d.setTab('Kreator grup', id)
   }
   function compare(group: Group) {
     g.setIDs([group.id, g.partners(group)[0].id])
@@ -475,22 +485,20 @@ export function Groups({ d }: Props) {
   return (
     <>
       <div className="between flex-wrap gap-2">
-        <div className="tabs">
-          {groupTabs.map((tab) => (
-            <button
-              key={tab}
-              aria-pressed={d.tab === tab}
-              onClick={() => {
-                d.setTab(tab)
-                if (tab === 'Porównanie') d.setExpanded(!g.semantic)
-              }}
-            >
-              {tab}
-            </button>
-          ))}
-        </div>
+        <Sections
+          label="Zadanie"
+          items={groupTabs}
+          value={d.tab}
+          change={(tab) => {
+            d.setTab(tab)
+            if (tab === 'Porównanie') {
+              if (g.a && g.b) g.setIDs([g.a.id, g.b.id])
+              d.setExpanded(!g.semantic)
+            }
+          }}
+        />
         {schema && Object.keys(schema.segments).length > 0 && (
-          <div className="segments">
+          <div className="segments -order-1" aria-label="Zbiór">
             <button aria-pressed={g.semantic} onClick={() => g.switchMode(true)}>
               Populacja
             </button>
@@ -500,6 +508,7 @@ export function Groups({ d }: Props) {
           </div>
         )}
       </div>
+      {g.semantic && <Questions d={d} />}
       {g.failed && <p role="alert">Zapis lokalny niedostępny. Zmiany pozostaną do odświeżenia.</p>}
       {g.semantic ? (
         <p className="subtle">
@@ -532,9 +541,14 @@ export function Groups({ d }: Props) {
               </Button>
             </div>
           </div>
-          <div className="duo">
+          <div className="group-list">
             {g.saved.map((group) => (
               <Card
+                help={
+                  g.semantic
+                    ? 'Definicja grupy populacji. Liczebność dotyczy rejestru wydania. Wyniki obejmują pełne tygodnie w zakresie.'
+                    : 'Warunki grupy telefonów stosujemy do widocznych klas w każdej godzinie wybranego okresu.'
+                }
                 key={group.id}
                 title={group.name}
                 action={
@@ -619,7 +633,13 @@ export function GroupInspector({ d }: Props) {
   const selected = d.groups.pair ?? (d.tab === 'Kreator grup' ? [d.groups.draft] : [])
   return (
     <section className="section">
-      <h3>Definicje grup</h3>
+      <h3 className="between">
+        Definicje grup
+        <Help name="wyniki grup">
+          Warunki obowiązują w wybranym okresie. SQL pokazuje postać zapytania. Wartości oblicza API dla
+          widocznych klas.
+        </Help>
+      </h3>
       {!selected.length && <p>Wybierz Edytuj lub Porównaj, aby zbadać grupę w bieżącym okresie.</p>}
       {selected.map((g, i) => (
         <div key={i} className="space-y-2 break-words">

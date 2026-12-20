@@ -103,7 +103,6 @@ export const dates = hours.map(iso)
 export const days = Array.from(new Set(dates))
 export const dayStart = (value: string) => hours.findIndex((h) => iso(h) === value)
 export const lastWeek = windowFor(dates, hours.length - 1, 7)
-export const overview = await analyze({}, lastWeek)
 export const geography = workspace.geography ?? { features: [] }
 export const manifest = workspace.manifest
 export const day = manifest?.days.at(-1)
@@ -124,6 +123,10 @@ const dateFmt = (opts: Intl.DateTimeFormatOptions) =>
   new Intl.DateTimeFormat('pl-PL', { timeZone: workspace.timezone, ...opts })
 const timeFmt = dateFmt({ hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })
 export const time = (t: number, seconds = false) => timeFmt.format(t).slice(0, seconds ? 8 : 5)
+export function localMinute(t: number) {
+  const [h, m, s] = time(t, true).split(':').map(Number)
+  return h * 60 + m + s / 60
+}
 export const date = dateFmt({ day: 'numeric', month: 'short', year: 'numeric' }).format
 const localOffset = dateFmt({ timeZoneName: 'shortOffset' })
 function formatBoundary(t: number) {

@@ -1,3 +1,5 @@
+import { dashboardPath } from '../routes'
+
 let token = ''
 const encode = (data: Uint8Array) =>
   btoa(String.fromCharCode(...data)).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '')
@@ -15,7 +17,9 @@ export async function authenticate() {
     throw Error('Login failed')
   }
   if (code) {
-    history.replaceState(null, '', '/')
+    const returnPath = sessionStorage.getItem('sentinel.returnPath')
+    sessionStorage.removeItem('sentinel.returnPath')
+    history.replaceState(null, '', dashboardPath(returnPath))
     const verifier = sessionStorage.getItem('pkce')
     const state = sessionStorage.getItem('state')
     sessionStorage.removeItem('pkce')
@@ -36,6 +40,7 @@ export async function authenticate() {
   const verifier = encode(crypto.getRandomValues(new Uint8Array(32)))
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))
   sessionStorage.setItem('state', state)
+  sessionStorage.setItem('sentinel.returnPath', dashboardPath(location.pathname + location.search))
   sessionStorage.setItem('pkce', verifier)
   location.replace(login + '/oauth2/authorize?' + new URLSearchParams({
     response_type: 'code', client_id: client, redirect_uri: redirect, state,

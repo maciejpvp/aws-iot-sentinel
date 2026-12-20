@@ -1,8 +1,10 @@
-import {occupations} from '../lib/groups'
-import { placeName, placeDetails } from '../lib/places'
+import { Combobox } from '../components/ui/Combobox'
+import { occupations } from '../lib/groups'
+import { Stays } from './Stays'
 import { Fragment, memo, useMemo, useState } from 'react'
-import { CalendarDays, Smartphone, ArrowRight } from 'lucide-react'
-import { Groups } from './Groups'
+import { CalendarDays, Smartphone } from 'lucide-react'
+import { Trips } from './Trips'
+import { MapView, Ranking } from './MapView'
 import { type Dashboard } from '../hooks/useDashboard'
 import {
   categories,
@@ -12,35 +14,21 @@ import {
   date,
   pct,
   workspace,
-  overview,
   manifest,
-  coords,
   meters,
   hours,
   hour,
   places,
 } from '../lib/release'
-import { center } from '../lib/map'
 import { activityByHour, sharedMovement } from '../lib/windows'
-import { MatchLegend, PlaceIcon, Row } from '../components/Details'
+import { PlaceIcon, Row } from '../components/Details'
 import { label } from '../components/Relations'
-import {
-  Card,
-  Jump,
-  Geography,
-  Regions,
-  Locations,
-  Metrics,
-  Movement,
-  Forecast,
-  Ages,
-  Flows,
-} from './ActivityView'
+import { Card, Jump, Locations, Metrics, Movement, Forecast, Ages, Flows } from './ActivityView'
 import { Input } from '../components/ui/input'
 type Props = { d: Dashboard }
 function People({ d }: Props) {
-  const [query, setQuery] = useState('')
-  const [current, setCurrent] = useState(false)
+  const query = d.query.get('q') ?? ''
+  const current = d.section === 'Bieżąca godzina'
   const ids = useMemo(() => {
     const ids = new Map<string, number>()
     for (const dist of current ? [d.dist] : d.data.Distribution.slice(d.lo, d.hi + 1))
@@ -59,18 +47,18 @@ function People({ d }: Props) {
     .sort((a, b) => ids.get(b.id)! - ids.get(a.id)!)
   return (
     <Card
+      help="Lista zawiera po jednym wierszu na telefon z pomiarem. Liczba właścicieli uwzględnia wiele telefonów tej samej osoby. Wyszukiwanie zawęża oba liczniki."
       title={`Osoby · ${new Set(members.map((p) => p.owner.id ?? p.id)).size} / telefony · ${members.length}`}
-      action={
-        <button className="jump" onClick={() => setCurrent(!current)}>
-          {current ? 'Cały okres' : 'Tylko ' + time(d.sampleNow.HourMS)}
-        </button>
-      }
     >
+      <p className="subtle mb-2">
+        {current ? date(d.now) + ' · ' + time(d.sampleNow.HourMS) : 'Cały wybrany okres'} · jeden wiersz na
+        telefon
+      </p>
       <Input
         placeholder="Nazwisko, kraj, zajęcie lub telefon…"
         aria-label="Filtr osób"
         value={query}
-        onChange={(e) => setQuery(e.target.value)}
+        onChange={(e) => d.update({ q: e.target.value }, undefined, true)}
       />
       {members.map(({ owner: o, id }, i) => (
         <Row
@@ -97,7 +85,9 @@ export function Rhythm({ d }: Props) {
   return <Weekly series={d.series} lo={d.lo} slot={d.slot} restricted={d.restricted} seek={d.seek} />
 }
 
-export const Weekly = memo(function Weekly(d: Pick<Dashboard, 'series' | 'lo' | 'slot' | 'restricted' | 'seek'> & {title?:string;color?:string}) {
+export const Weekly = memo(function Weekly(
+  d: Pick<Dashboard, 'series' | 'lo' | 'slot' | 'restricted' | 'seek'> & { title?: string; color?: string },
+) {
   const bins = useMemo(
     () =>
       dayNames.map((day) =>
@@ -112,7 +102,12 @@ export const Weekly = memo(function Weekly(d: Pick<Dashboard, 'series' | 'lo' | 
   const [day, h] = selected ?? [dayNames.indexOf(weekday[d.slot]), localHour[d.slot]]
   const bin = bins[day]?.[h]
   return (
-    <Card title={d.title ?? 'Rytm tygodnia'} icon={CalendarDays} action={<span className="subtle">≥100 m netto</span>}>
+    <Card
+      help="Kolor to odsetek sklasyfikowanych telefonogodzin lub osobogodzin z ruchem netto ≥100 m dla tego dnia tygodnia i godziny. Kropka oznacza lukę. Wybór przesuwa czas do pasującego odczytu."
+      title={d.title ?? 'Rytm tygodnia'}
+      icon={CalendarDays}
+      action={<span className="subtle">≥100 m netto</span>}
+    >
       <div className="heat">
         <span />
         {bins[0].map((_, i) => (
@@ -129,6 +124,7 @@ export const Weekly = memo(function Weekly(d: Pick<Dashboard, 'series' | 'lo' | 
                   key={i}
                   title={text}
                   aria-label={text}
+                  tabIndex={-1}
                   disabled={!total}
                   aria-pressed={times.includes(hours[d.slot])}
                   onMouseEnter={() => select([j, i])}
@@ -140,7 +136,11 @@ export const Weekly = memo(function Weekly(d: Pick<Dashboard, 'series' | 'lo' | 
                       ? undefined
                       : {
                           background:
-                            'color-mix(in srgb,' + (d.color ?? 'var(--mobility)') + ' ' + (14 + 86 * ratio) + '%,var(--color-card))',
+                            'color-mix(in srgb,' +
+                            (d.color ?? 'var(--mobility)') +
+                            ' ' +
+                            (14 + 86 * ratio) +
+                            '%,var(--color-card))',
                         }
                   }
                   onClick={() => d.seek(times.find((t) => t > hours[d.slot]) ?? times[0])}
@@ -152,13 +152,44 @@ export const Weekly = memo(function Weekly(d: Pick<Dashboard, 'series' | 'lo' | 
           </Fragment>
         ))}
       </div>
+      <Combobox
+        aria-label="Odczyt rytmu tygodnia"
+        className="field heat-select"
+        value=""
+        onValueChange={(next) => {
+          if (next) d.seek(+next)
+        }}
+        options={[
+          { value: '', label: 'Wybierz dzień i godzinę' },
+          ...bins.flatMap((row, j) =>
+            row.map(({ total, moving, times }, i) => ({
+              disabled: !total,
+              value: times.find((t) => t > hours[d.slot]) ?? times[0] ?? -1,
+              label:
+                dayNames[j] +
+                ' ' +
+                i +
+                ':00 · ' +
+                pct(total ? moving / total : null) +
+                ' · ' +
+                times.length +
+                ' godz.',
+            })),
+          ),
+        ]}
+      />
       <div className="between mt-3 flex-wrap">
         <b>
           {dayNames[day]} {h}:00 · {pct(bin?.total ? bin.moving / bin.total : null)} · {bin?.times.length}{' '}
           godz.
         </b>
         <span className="flex items-center gap-2">
-          0% <span className="scale" style={{background:d.color && 'linear-gradient(to right,var(--color-muted),'+d.color+')'}} /> 100% · luka
+          0%{' '}
+          <span
+            className="scale"
+            style={{ background: d.color && 'linear-gradient(to right,var(--color-muted),' + d.color + ')' }}
+          />{' '}
+          100% · luka
         </span>
       </div>
       <p className="subtle mt-2">
@@ -199,7 +230,10 @@ function Related({ d }: Props) {
     .filter((pair) => ownerID(pair.phone_a) !== ownerID(pair.phone_b))
     .toSorted((a, b) => b.together_s - a.together_s)
   return (
-    <Card title="Współobecność">
+    <Card
+      help="Suma minut wspólnych epizodów telefonów różnych osób w okresie. Współobecność nie dowodzi relacji."
+      title="Współobecność"
+    >
       {pairs.map((pair) => {
         const other = phones.find((a) => a.id === (pair.phone_a === p.id ? pair.phone_b : pair.phone_a))
         return (
@@ -224,13 +258,16 @@ function Similar({ d }: Props) {
   const matches = useMemo(
     () =>
       sharedMovement(
-        overview.Distribution.slice(d.lo, d.hi + 1).map((v) => v.Movement),
+        d.overview.Distribution.slice(d.lo, d.hi + 1).map((v) => v.Movement),
         d.phone!.id,
       ).filter(([id]) => ownerID(id) !== ownerID(d.phone!.id)),
     [d.lo, d.hi, d.phone],
   )
   return (
-    <Card title="Zgodność klas telefonów">
+    <Card
+      help="Liczba wspólnych godzin z jednakową pełną klasyfikacją ruchu w okresie. Nie oznacza wspólnej trasy."
+      title="Zgodność klas telefonów"
+    >
       <p className="subtle">
         Godziny w tej samej klasie przemieszczenia, bez niepełnych godzin. Nie oznacza wspólnej trasy.
       </p>
@@ -255,7 +292,7 @@ function Profile({ d }: Props) {
     o = p.owner
   return (
     <>
-      <section className="card between flex-wrap">
+      <section className="profile-id between flex-wrap gap-2">
         <div className="flex items-center gap-3">
           <span className="avatar">
             {o.firstName[0]}
@@ -285,6 +322,7 @@ function Profile({ d }: Props) {
           className="action w-auto"
           onClick={() => {
             d.setPerson(false)
+            d.setInspector('Telefon')
             d.setPanel(true)
           }}
         >
@@ -293,182 +331,156 @@ function Profile({ d }: Props) {
         </button>
         <Jump onClick={() => d.focus({}, undefined, undefined, 'people')}>Wszystkie osoby</Jump>
       </section>
-      <p className="subtle">
-        Obserwacje dotyczą telefonu. Dom i praca to hipotezy dla wydania. Kreska oznacza niedostępny wynik.
-      </p>
-      <div className="duo">
-        <Rhythm d={d} />
-        <Card title="Najczęstsze postoje" action={<Jump onClick={() => d.navigate('places')}>Miejsca</Jump>}>
-          <MatchLegend />
-          {p.profile.places
-            .filter((a) => a.visits)
-            .sort((a, b) => b.visits - a.visits)
-            .map((a) => (
-              <Row
-                key={a.place_id}
-                title={<><PlaceIcon kind={p.profile.labels?.[a.place_id]?.kind} /> {placeName(p.profile, a.place_id)}</>}
-                sub={a.visits + ' wizyt · ' + a.visit_days + ' dni · ' + placeDetails(p.profile, a.place_id)}
-                value={number(a.dwell_s / 3600, 1) + ' h'}
-                onClick={() => {
-                  d.navigate('map')
-                  d.moveTo(center(coords(a), 6))
-                }}
-              />
-            ))}
-          {!p.profile.places.some((a) => a.visits) && <p className="subtle">Brak zakończonych postojów.</p>}
-        </Card>
-      </div>
-      <div className="duo">
-        <Card title="Powtarzalne trasy">
-          {p.events.recurring.map((r) => (
-            <Row
-              key={r.First}
-              title={placeName(p.profile, r.Origin) + ' → ' + placeName(p.profile, r.Destination)}
-              value={r.Trips + ' × · ' + r.Days + ' dni'}
-              onClick={() => d.visit(r.First)}
-            />
-          ))}
-          {!p.events.recurring.length && <p className="subtle">Brak powtórzeń w różnych dniach.</p>}
-        </Card>
-        <Jump onClick={() => d.navigate('groups')}>Przejdź do grup zbiorczych</Jump>
-      </div>
-      <div className="duo">
-        <Locations d={d} />
-        <Forecast d={d} />
-      </div>
-      <div className="duo">
-        <Similar d={d} />
-        <Related d={d} />
-      </div>
-      <Card title={'Całe przejazdy przecinające okres · ' + p.events.trips.length}>
-        {p.events.trips.map((t) => (
-          <Row
-            key={t.from_visit_id}
-            title={placeName(p.profile, t.origin) + ' → ' + placeName(p.profile, t.destination)}
-            sub={date(t.start_ms) + ' · ' + time(t.start_ms) + ' – ' + time(t.end_ms)}
-            value={number(t.distance_m / 1000, 1) + ' km'}
-            onClick={() => d.visit(Math.max(hours[d.lo], t.start_ms))}
-          />
-        ))}
-      </Card>
+      {['Podsumowanie', 'Przejazdy', 'Powtarzalne trasy'].includes(d.section) && <Trips d={d} />}
+      {d.section === 'Podsumowanie' && (
+        <div className="between flex-wrap gap-2">
+          <p className="subtle">Dane dotyczą wybranego telefonu. Dom i praca to hipotezy dla wydania.</p>
+          <Jump onClick={() => d.navigate('groups')}>Przejdź do grup zbiorczych</Jump>
+        </div>
+      )}
+      {d.section === 'Miejsca' && <Stays key={p.id} d={d} />}
+      {d.section === 'Prognozy' && (
+        <div className="duo">
+          <Forecast d={d} />
+          <Rhythm d={d} />
+        </div>
+      )}
+      {d.section === 'Powiązania' && (
+        <div className="duo">
+          <Similar d={d} />
+          <Related d={d} />
+        </div>
+      )}
     </>
   )
 }
 function Clusters({ d }: Props) {
   return (
-    <Card title="Skupiska i gęstość" action={<Jump onClick={() => d.navigate('map')}>Mapa</Jump>}>
+    <Card
+      help="Telefony na km² zajętych pól w godzinie. Pola 250 × 250 m łączymy również po przekątnej."
+      title="Skupiska i gęstość"
+      action={
+        <Jump
+          onClick={() => {
+            d.navigate('map', 'clusters')
+          }}
+        >
+          Mapa
+        </Jump>
+      }
+    >
       {d.dist.Clusters.map((c) => (
         <Row
           key={c.Cells.join()}
           title={c.Area ? '≈ ' + c.Area : 'Skupisko'}
           sub={c.Cells.length + ' pól · ' + number(c.Density, 1) + ' tel./km² zajętych pól'}
           value={c.Total + ' tel.'}
-          onClick={() => d.focus({ ...d.filter, device: undefined, cells: c.Cells }, c, undefined, 'map')}
+          onClick={() => {
+            d.changeLayer('clusters')
+            d.choose(d.slot + '/' + c.Cells.join())
+          }}
         />
       ))}
       {!d.dist.Clusters.length && <p className="subtle">Brak skupisk w tej godzinie.</p>}
     </Card>
   )
 }
-export function Explore({ d }: Props) {
-  const v = d.view
-  if (v === 'forecast')
+function Restricted({ d }: Props) {
+  return (
+    <Card
+      help="Dla wieku dostępne są agregaty osób. Nie udostępniamy telefonów ani przepływów w tym przekroju."
+      title="Dostęp ograniczony"
+    >
+      <p className="subtle">Ta sekcja jest niedostępna dla grup wieku.</p>
+      <Jump onClick={() => d.applyFilter({ cohort: undefined })}>Usuń filtr wieku</Jump>
+    </Card>
+  )
+}
+
+export function PeopleView({ d }: Props) {
+  if (d.restricted) return <Restricted d={d} />
+  return d.phone ? <Profile d={d} /> : <People d={d} />
+}
+
+export function FlowsView({ d }: Props) {
+  return d.restricted ? <Restricted d={d} /> : <Flows d={d} all />
+}
+
+export function ForecastView({ d }: Props) {
+  return d.section === 'Rytm tygodnia' ? <Rhythm d={d} /> : <Forecast d={d} />
+}
+
+export function GeographyView({ d }: Props) {
+  if (d.section === 'Rytm tygodnia' || d.section === 'Prognoza') return <ForecastView d={d} />
+  if (d.section === 'Skupiska') return <Clusters d={d} />
+  if (d.section === 'Ranking') return <Ranking d={d} />
+  if (d.section === 'Miejsca' || d.section === 'Miejsca OSM') return <Locations d={d} all />
+  if (d.section === 'Przemieszczenia')
     return (
       <div className="duo">
-        <Forecast d={d} />
-        <Rhythm d={d} />
+        <Movement d={d} />
+        {manifest ? <Flows d={d} /> : <Clusters d={d} />}
       </div>
     )
-  if (v === 'groups') return <Groups d={d} />
-  if (d.restricted && !['overview', 'places'].includes(v))
-    return (
-      <Card title="Dostęp ograniczony">
-        <p className="subtle">Ta sekcja jest niedostępna dla grup wieku.</p>
-        <Jump onClick={() => d.navigate('groups')}>Analiza grupy</Jump>
-      </Card>
-    )
-  if (v === 'people') return d.phone ? <Profile d={d} /> : <People d={d} />
-  if (v === 'places' || v === 'overview')
-    return (
-      <>
-        {v === 'overview' && !d.restricted && <Metrics d={d} />}
-        <div className="spatial">
-          <Geography d={d} />
-          <Regions d={d} all={v === 'places'} />
-        </div>
-        {v === 'overview' ? (
-          <>
-            <div className="duo">
-              <Rhythm d={d} />
-              {manifest && !d.restricted ? <Locations d={d} /> : <Forecast d={d} />}
-            </div>
-            {!d.restricted && (
-              <details>
-                <summary>Przemieszczenia i przepływy</summary>
-                <div className="duo">
-                  <Movement d={d} />
-                  {manifest ? <Flows d={d} /> : <Clusters d={d} />}
-                </div>
-              </details>
-            )}
-          </>
-        ) : (
-          !d.restricted && (
-            <div className="duo">
-              {manifest && <Locations d={d} all />}
-              <Clusters d={d} />
-            </div>
-          )
-        )}
-      </>
-    )
-  if (v === 'flows')
-    return (
-      <>
-        <Flows d={d} all />
-        <Rhythm d={d} />
-      </>
-    )
-  if (v === 'links') {
-    const place = d.filter.place && places[d.filter.place]
-    const [x, y] = place ? meters([place.Lon, place.Lat]) : [0, 0]
-    function distanceToPlace(p: (typeof places)[string]) {
-      const [u, v] = meters([p.Lon, p.Lat])
-      return Math.hypot(x - u, y - v)
-    }
-    return (
-      <>
-        <section className="card between flex-wrap">
-          <b>{label(d.filter)}</b>
-          <ArrowRight size={16} />
-          <button className="jump" onClick={() => d.navigate('groups')}>
-            Analizuj grupę
-          </button>
-          <button className="jump" onClick={() => d.navigate('map')}>
-            Mapa
-          </button>
-        </section>
-        <p className="subtle">Bliskość urządzeń lub miejsc nie potwierdza relacji między osobami.</p>
-        <div className="duo">
-          {d.phone ? <Related d={d} /> : <People d={d} />}
-          <div className="stack">
-            {d.phone ? <Similar d={d} /> : <Ages d={d} />}
-            {!place && <Locations d={d} />}
-            {place && (
-              <Card title="Inne miejsca w okolicy">
-                {Object.values(places)
-                  .filter((p) => p.ID !== place.ID)
-                  .sort((a, b) => distanceToPlace(a) - distanceToPlace(b))
-                  .slice(0, 5)
-                  .map((p) => (
-                    <Row key={p.ID} title={<><PlaceIcon kind={p.Kind} /> {p.Name}</>} sub={p.Kind} onClick={() => d.focus({ place: p.ID })} />
-                  ))}
-              </Card>
-            )}
-          </div>
-        </div>
-      </>
-    )
+  return (
+    <>
+      {d.view === 'overview' && <Metrics d={d} />}
+      <MapView d={d} />
+    </>
+  )
+}
+
+export function LinksView({ d }: Props) {
+  if (d.restricted) return <Restricted d={d} />
+  const place = d.filter.place && places[d.filter.place]
+  const [x, y] = place ? meters([place.Lon, place.Lat]) : [0, 0]
+  function distanceToPlace(p: (typeof places)[string]) {
+    const [u, v] = meters([p.Lon, p.Lat])
+    return Math.hypot(x - u, y - v)
   }
-  return null
+  return (
+    <>
+      <section className="card between flex-wrap">
+        <b>{label(d.filter)}</b>
+        <span className="subtle">Otwórz analizę dla tego wyboru</span>
+        <button className="jump" onClick={() => d.navigate('groups')}>
+          Analizuj grupę
+        </button>
+        <button className="jump" onClick={() => d.navigate('map')}>
+          Mapa
+        </button>
+      </section>
+      <p className="subtle">Bliskość urządzeń lub miejsc nie potwierdza relacji między osobami.</p>
+      {d.section === d.sections[0] && (d.phone ? <Related d={d} /> : <People d={d} />)}
+      {d.section === d.sections[1] && (d.phone ? <Similar d={d} /> : <Ages d={d} />)}
+      {d.section === 'Miejsca' && (
+        <div className="stack">
+          {!place && <Locations d={d} />}
+          {place && (
+            <Card
+              help="Pięć najbliższych punktów OSM według odległości w linii prostej. Lokalizacja jest stała dla wydania."
+              title="Inne miejsca w okolicy"
+            >
+              {Object.values(places)
+                .filter((p) => p.ID !== place.ID)
+                .sort((a, b) => distanceToPlace(a) - distanceToPlace(b))
+                .slice(0, 5)
+                .map((p) => (
+                  <Row
+                    key={p.ID}
+                    title={
+                      <>
+                        <PlaceIcon kind={p.Kind} /> {p.Name}
+                      </>
+                    }
+                    sub={p.Kind}
+                    onClick={() => d.applyFilter({ place: p.ID })}
+                  />
+                ))}
+            </Card>
+          )}
+        </div>
+      )}
+    </>
+  )
 }

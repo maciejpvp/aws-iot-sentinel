@@ -1,3 +1,4 @@
+import { Combobox } from '../components/ui/Combobox'
 import { ActivityTimeline } from '../views/PopulationActivity'
 import { memo, useMemo, useState, useCallback, useRef } from 'react'
 import { Dialog, DialogContent, DialogTrigger } from './ui/dialog'
@@ -20,6 +21,7 @@ import {
   time,
   number,
 } from '../lib/release'
+import { Help } from './Help'
 import { Button } from './ui/button'
 
 export function RangePicker({ d }: { d: Dashboard }) {
@@ -66,22 +68,24 @@ export function RangePicker({ d }: { d: Dashboard }) {
             />
           ))}
           {([lo, hi] as const).map((idx, k) => (
-            <select
+            <Combobox
               key={k}
               aria-label={k ? 'Koniec przedziału' : 'Początek przedziału'}
               className="field"
               value={idx}
-              onChange={(e) => setRange(k ? [lo, +e.target.value] : [+e.target.value, hi])}
-            >
-              {hours.map((t, i) =>
-                dates[i] === dates[idx] ? (
-                  <option key={i} value={i} disabled={k ? i < lo : i > hi}>
-                    {boundary(t + k * hour)}
-                    {k && iso(t + hour) !== dates[i] ? ' (+1)' : ''}
-                  </option>
-                ) : null,
+              onValueChange={(next) => setRange(k ? [lo, +next] : [+next, hi])}
+              options={hours.flatMap((t, i) =>
+                dates[i] === dates[idx]
+                  ? [
+                      {
+                        value: i,
+                        disabled: k ? i < lo : i > hi,
+                        label: boundary(t + k * hour) + (k && iso(t + hour) !== dates[i] ? ' (+1)' : ''),
+                      },
+                    ]
+                  : [],
               )}
-            </select>
+            />
           ))}
         </div>
         <div className="between">
@@ -253,7 +257,8 @@ const Chart = memo(function Chart(
       </>
     )
   }, [d.lo, d.hi, d.expanded, peak, relative, rows.length])
-  const tip = d.dragging ? d.now : hover
+  const [keyboard, setKeyboard] = useState(false)
+  const tip = d.dragging ? d.now : (hover ?? (keyboard ? d.now : undefined))
   const index = Math.floor(((tip ?? d.now) - first) / hour)
   const value = rows[index]
   const display = (v: number | null, r: typeof value) =>
@@ -267,8 +272,17 @@ const Chart = memo(function Chart(
       aria-valuemin={first}
       aria-valuemax={end - 1}
       aria-valuenow={Math.floor(d.now)}
-      aria-valuetext={date(d.now) + ' ' + time(d.now, true)}
+      aria-valuetext={
+        date(d.now) +
+        ' ' +
+        time(d.now, true) +
+        ' · ' +
+        display(actual[Math.floor((d.now - first) / hour)], rows[Math.floor((d.now - first) / hour)])
+      }
+      onBlur={() => setKeyboard(false)}
+      onFocus={(e) => setKeyboard(e.currentTarget.matches(':focus-visible'))}
       onPointerDown={(e) => {
+        setKeyboard(false)
         if (!e.isPrimary || e.button !== 0) return
         e.currentTarget.focus({ preventScroll: true })
         const handle = (e.target as Element).closest('.playhead')
@@ -293,10 +307,11 @@ const Chart = memo(function Chart(
         d.preview()
       }}
       onKeyDown={(e) => {
+        setKeyboard(true)
         const step = e.shiftKey ? hour : 1000
         const targets: Record<string, number> = {
           Home: first,
-          End: end - 1000,
+          End: end - 1,
           PageUp: d.now + hour,
           PageDown: d.now - hour,
           ArrowLeft: d.now - step,
@@ -359,8 +374,8 @@ export function Timeline({ d }: { d: Dashboard }) {
     [setScrubbing],
   )
   const now = d.scrubbing ? (draft ?? d.now) : d.now
-  const [mode, setMode] = useState('line')
-  const activity = d.view === 'groups' && d.groups.semantic
+  const mode = ['bars', 'donut'].find((m) => m === d.query.get('chart')) ?? 'line'
+  const activity = d.weekly
   const relative = !!d.groups.pair
   const chart = relative || d.view === 'forecast' || (d.restricted && mode === 'donut') ? 'line' : mode
   const detail = useMemo(
@@ -376,6 +391,7 @@ export function Timeline({ d }: { d: Dashboard }) {
   const presets = useMemo(() => {
     if (!activity) return [1, 7, 30].map((n) => windowFor(dates, d.slot, n))
     const weeks = workspace.activity!.weeks
+    if (!weeks?.length) return []
     const index = Math.max(
       0,
       weeks.findIndex(([a, b]) => hours[d.slot] >= a && hours[d.slot] < b),
@@ -398,30 +414,29 @@ export function Timeline({ d }: { d: Dashboard }) {
   const series = relative && d.groups.results ? d.groups.results[0].Series : d.series
   const hasGap = useMemo(() => series.some((r) => !r.Classified), [series])
   return (
-    <footer className="flex h-full flex-col border-t bg-card">
+    <footer data-weekly={activity} className="flex h-full flex-col border-t bg-card">
       <div className="time-tools">
-        <Button size="icon-sm" aria-label={d.playing ? 'Wstrzymaj' : 'Odtwórz'} onClick={d.play}>
-          {d.playing ? <Pause /> : <Play />}
-        </Button>
-        <select
-          aria-label="Tempo"
-          className="bg-card"
-          value={d.speed}
-          onChange={(e) => d.setSpeed(Number(e.target.value))}
-        >
-          {[1, 10, 60, 300, 1800, 7200].map((v) => (
-            <option key={v} value={v}>
-              {v}×
-            </option>
-          ))}
-        </select>
-        <div>
-          <b>{time(now, true)}</b>
-          <p className="subtle text-[10px]">
-            {date(now)}
-            <span className="hidden sm:inline"> · {workspace.timezone}</span>
-          </p>
-        </div>
+        {activity ? (
+          <strong>Raport tygodniowy</strong>
+        ) : (
+          <>
+            <Button size="icon-sm" aria-label={d.playing ? 'Wstrzymaj' : 'Odtwórz'} onClick={d.play}>
+              {d.playing ? <Pause /> : <Play />}
+            </Button>
+            <Combobox
+              aria-label="Tempo"
+              className="bg-card"
+              value={d.speed}
+              onValueChange={(next) => d.setSpeed(Number(next))}
+              options={[1, 10, 60, 300, 1800, 7200].map((value) => ({ value, label: value + '×' }))}
+            />
+            <div>
+              <span className="subtle hidden xl:inline">Chwila</span>
+              <b>{time(now, true)}</b>
+              <p className="subtle text-[10px]">{date(now)}</p>
+            </div>
+          </>
+        )}
         {!activity && !d.expanded && (
           <div className="compact-key">
             <span>
@@ -436,6 +451,12 @@ export function Timeline({ d }: { d: Dashboard }) {
               ) : (
                 <>
                   <i className="forecast-key" /> Prognoza
+                  {d.view === 'forecast' && (
+                    <>
+                      {' '}
+                      · <i style={{ background: 'var(--deviation)' }} /> P10–P90 · ▥ Wczoraj
+                    </>
+                  )}
                 </>
               )}
             </span>
@@ -463,6 +484,21 @@ export function Timeline({ d }: { d: Dashboard }) {
         >
           {d.expanded ? <ChevronDown /> : <ChevronUp />}
         </Button>
+        {activity ? (
+          <Help name="pełne tygodnie">
+            Stałe lokalne tygodnie liczymy wstecz od końca wydania. Kliknięcie ograniczy zakres do całego
+            tygodnia. Obie grupy mają tę samą skalę.
+          </Help>
+        ) : (
+          <Help name="oś czasu">
+            {relative
+              ? 'Odsetek sklasyfikowanych telefonogodzin z ruchem ≥100 m we wspólnych godzinach A i B.'
+              : 'Linia ciągła pokazuje liczbę ' +
+                (d.restricted ? 'osób' : 'telefonów') +
+                ' z przemieszczeniem ≥100 m w godzinie. Przerywana to średnia z tej godziny z poprzednich 28 dni. Luki oznaczają brak klasyfikacji lub wyniku.'}{' '}
+            Strzałki zmieniają chwilę o sekundę, z Shift o godzinę. Home i End przechodzą do granic zakresu.
+          </Help>
+        )}
       </div>
       {activity ? (
         <ActivityTimeline d={d} />
@@ -472,17 +508,18 @@ export function Timeline({ d }: { d: Dashboard }) {
             <div className="dockhead">
               <div className="flex items-center gap-2 font-semibold text-sm text-foreground">
                 <ChartNoAxesCombined size={17} className="text-primary" />
-                <select
+                <Combobox
                   className="bg-card"
                   aria-label="Wykres"
                   disabled={relative || d.view === 'forecast'}
                   value={chart}
-                  onChange={(e) => setMode(e.target.value)}
-                >
-                  <option value="line">Przemieszczenie ≥100 m netto</option>
-                  <option value="bars">Aktywność</option>
-                  {!d.restricted && <option value="donut">Przemieszczenia</option>}
-                </select>
+                  onValueChange={(next) => d.update({ chart: next })}
+                  options={[
+                    { value: 'line', label: 'Przemieszczenie ≥100 m netto' },
+                    { value: 'bars', label: 'Aktywność' },
+                    ...(!d.restricted ? [{ value: 'donut', label: 'Przemieszczenia' }] : []),
+                  ]}
+                />
               </div>
               {chart === 'line' && (
                 <>

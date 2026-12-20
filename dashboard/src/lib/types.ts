@@ -43,7 +43,9 @@ export type Profile = {
   }[]
 }
 export type Interval = { start_ms: number; end_ms: number }
+export type Stay = Interval & { place_id: string; clipped_start?: boolean; clipped_end?: boolean }
 export type Events = {
+  visits?: Stay[]
   recurring: { Origin: string; Destination: string; Days: number; Trips: number; First: number }[]
   trips: (Interval & { origin: string; destination: string; from_visit_id: string; distance_m: number })[]
   pairs: { phone_a: string; phone_b: string; together_s: number; moving_s: number; episodes: number }[]

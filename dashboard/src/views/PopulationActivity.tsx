@@ -1,3 +1,4 @@
+import { Combobox } from '../components/ui/Combobox'
 import type { Dashboard } from '../hooks/useDashboard'
 import { date, hours, hour, number, workspace } from '../lib/release'
 import { allVisits, matchReports, measure, metrics, total, type Report, type Metric } from '../lib/activity'
@@ -17,19 +18,19 @@ export function Measure({ d }: Props) {
   return (
     <label className="flex-1 min-w-44">
       <b>Miara</b>
-      <select
+      {!d.groups.unfiltered && (
+        <span className="block subtle">Poranki i parki wymagają wszystkich wizyt.</span>
+      )}
+      <Combobox
         aria-label="Miara"
         className="field"
         value={d.groups.metric}
-        onChange={(e) => d.groups.setMetric(e.target.value as Metric)}
-      >
-        {Object.entries(metrics).map(([m, [name]]) => (
-          <option key={m} value={m} disabled={(m === 'morning' || m === 'parks') && !d.groups.unfiltered}>
-            {name}
-            {(m === 'morning' || m === 'parks') && !d.groups.unfiltered ? ' · wymaga wszystkich wizyt' : ''}
-          </option>
-        ))}
-      </select>
+        onValueChange={(next) => d.groups.setMetric(next as Metric)}
+        options={Object.entries(metrics).map(([value, [name]]) => {
+          const disabled = (value === 'morning' || value === 'parks') && !d.groups.unfiltered
+          return { value, disabled, label: name + (disabled ? ' · wymaga wszystkich wizyt' : '') }
+        })}
+      />
     </label>
   )
 }
@@ -38,7 +39,10 @@ function Heatmap({ report, index }: { report: Report; index: number }) {
   const periods = [...workspace.activity!.fields.day_period, '']
   const days = [...workspace.activity!.fields.day_type, '']
   return (
-    <Card title={(index ? 'B' : 'A') + ' · Rozkład wizyt'}>
+    <Card
+      help="Odsetek widocznych wizyt w danym typie dnia i porze dla wspólnych tygodni i kategorii. Pominięta klasa nie oznacza zera."
+      title={(index ? 'B' : 'A') + ' · Rozkład wizyt'}
+    >
       <div
         className="grid gap-1 text-center text-xs items-center"
         style={{ gridTemplateColumns: 'minmax(54px,auto) repeat(5,minmax(0,1fr))' }}
@@ -134,6 +138,10 @@ export function ActivitySummary({ d }: Props) {
     <div className="stack">
       <Card
         title={title}
+        help={
+          unit +
+          ' · uwzględniamy pełne tygodnie w okresie i tylko wspólne widoczne kategorie. Min.–maks. pokazuje rozrzut tygodniowy. Kreska oznacza brak lub ukryty wynik.'
+        }
         action={
           <span>
             {weeks.size}/{eligible} tyg. · {unit}
@@ -292,9 +300,9 @@ export function ActivityTimeline({ d }: Props) {
               key={start}
               title={title}
               aria-label={title}
-              aria-pressed={d.now >= start && d.now < end}
-              className="flex flex-1 items-end justify-center gap-1 min-w-8 bg-muted rounded aria-pressed:outline aria-pressed:outline-primary -outline-offset-1 relative"
-              onClick={() => d.seek(start)}
+              aria-pressed={hours[d.lo] === start && hours[d.hi] + hour === end}
+              className="flex flex-1 items-end justify-center gap-1 min-w-14 bg-muted rounded aria-pressed:outline aria-pressed:outline-primary -outline-offset-1 relative"
+              onClick={() => d.focus(d.filter, undefined, [hours.indexOf(start), hours.indexOf(end - hour)])}
             >
               {values[i].map((v, j) =>
                 v == null ? (
@@ -307,11 +315,10 @@ export function ActivityTimeline({ d }: Props) {
                   />
                 ),
               )}
-              {(d.expanded || d.tab === 'Grupy') && (
-                <span className="absolute top-1 bg-card rounded text-xs px-1">
-                  {date(start).slice(0, -5)}
-                </span>
-              )}
+              <span className="absolute top-1 bg-card rounded text-xs px-1 whitespace-nowrap">
+                {date(start).slice(0, -5)}
+                {weeks.length < 4 && ' – ' + date(end - 1).slice(0, -5)}
+              </span>
             </button>
           )
         })}
@@ -331,8 +338,8 @@ export function Questions({ d }: Props) {
     ['nationality', 'popularity', 'Przy jakich miejscach najczęściej notujemy wizyty?'],
   ]
   return (
-    <section className="section">
-      <h3>Pytania o populację</h3>
+    <details className="questions" key={d.tab}>
+      <summary>Pytania o populację</summary>
       {options.map(([axis, metric, label]) => {
         const choices = g.saved
           .filter(
@@ -367,6 +374,6 @@ export function Questions({ d }: Props) {
       <p className="subtle">
         Porównanie korzysta z zakresu czasu i definicji grup. Filtry urządzeń nie mają tu zastosowania.
       </p>
-    </section>
+    </details>
   )
 }

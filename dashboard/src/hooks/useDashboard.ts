@@ -1,14 +1,15 @@
-import { useCallback, useLayoutEffect, useEffectEvent, useEffect, useMemo, useRef, useState } from 'react'
+import { areaView } from '../lib/zoom'
+import { useLocation, useNavigationType } from 'react-router'
+import { dashboardPath, paths, patchQuery, slugs, type View } from '../routes'
+import { useLayoutEffect, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  analyze,
+  workspace,
   get,
   manifest,
   lastWeek,
   places,
   cohorts,
   hours,
-  overview,
-  inspect,
   landmarks,
   coords,
   start,
@@ -18,52 +19,224 @@ import {
   type Filter,
   type Cluster,
 } from '../lib/release'
+import { layers, allowedLayer, detailZoom, needsGps, spatialRows, type Layer } from '../lib/spatial'
+import { useRoute } from './useRoute'
+import { evidence, personPath, type loadAnalysis } from '../lib/navigation'
 import { busiestHour } from '../lib/windows'
 import type { Tracks } from '../lib/playback'
+import { sections as viewSections } from '../components/Sections'
+import { matchingTrips, tripPoints, type TripFilter } from '../lib/trips'
 import { useGroups } from './useGroups'
 import { useCamera } from './useCamera'
-import { center, initial, type Hit } from '../lib/map'
-import type { Device, Phone, Review, Truth } from '../lib/types'
+import { center, initial, tripCamera, type Hit } from '../lib/map'
+import type { Device, Review, Truth } from '../lib/types'
 
-export type View = 'overview' | 'groups' | 'people' | 'places' | 'flows' | 'links' | 'map' | 'forecast'
 export const groupTabs = ['Grupy', 'Kreator grup', 'Porównanie'] as const
 export type GroupTab = (typeof groupTabs)[number]
 export type Dashboard = ReturnType<typeof useDashboard>
-export function useDashboard() {
-  const [view, setView] = useState<View>('overview')
+export function useDashboard({
+  overview,
+  filter,
+  interval,
+  data,
+  phone,
+}: Awaited<ReturnType<typeof loadAnalysis>>) {
+  const initialTime = useMemo(() => busiestHour(overview.Series.slice(lastWeek[0])) + 600000, [overview])
+  const { view, params, query, key, busy, update, go, pathname } = useRoute()
+  const location = useLocation()
+  const action = useNavigationType()
   const [left, setLeft] = useState(() => innerWidth >= 960)
-  const [now, setNow] = useState(() => busiestHour(overview.Series.slice(lastWeek[0])) + 10 * 60000)
-  const [playing, setPlaying] = useState(false)
+  const [playhead, setPlayhead] = useState<number>()
+  const playing = playhead !== undefined
   const [scrubbing, setScrubbing] = useState(false)
-  const [speed, setSpeed] = useState(60)
-  const [phone, setPhone] = useState<Phone | null>(null)
-  const [review, setReview] = useState<Review | null>(null)
+  const speed = [1, 10, 60, 300, 1800, 7200].find((x) => x === Number(query.get('speed'))) ?? 60
   const [truth, setTruth] = useState<Truth>([])
   const [compare, setCompare] = useState(false)
   const [dark, setDark] = useState(true)
-  const [panel, setPanel] = useState(false)
-  const [expanded, setExpanded] = useState(false)
-  const [filter, setFilter] = useState<Filter>({})
-  const [data, setData] = useState(overview)
-  const [error, setError] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const request = useRef<AbortController | null>(null)
+  const expanded = query.has('chart')
+  const [trackRetry, setTrackRetry] = useState(0)
+  const [trackError, setTrackError] = useState<number>()
+  const restricted = !!cohorts[filter.cohort ?? '']?.MinAge
+  const rawLayer = params.layer ?? query.get('layer') ?? ''
+  const layer = allowedLayer(
+    Object.hasOwn(layers, rawLayer) ? (rawLayer as Layer) : 'regions',
+    restricted,
+    !!manifest,
+  )
+  const flows = !restricted && !phone && query.has('flows')
+  const poi = !restricted && !phone && query.has('poi')
+  const [hover, setHover] = useState<string>()
+  const selection = query.get('selected')
+  const [conflict, setConflict] = useState<{ message: string; proceed: () => void }>()
+  const origin = useRef<HTMLElement | null>(null)
   const { camera, setCamera, moveTo, scrollZoom } = useCamera()
-  const slot = Math.floor((now - start) / hour)
-  const sampleNow = data.Series[slot]
-  const dist = data.Distribution[slot]
-  const [interval, setIntervalBounds] = useState<[number, number]>(lastWeek)
   const [lo, hi] = interval
   const first = start + lo * hour,
     last = start + (hi + 1) * hour - 1
-  const [tab, setTab] = useState<GroupTab>('Grupy')
-  const groups = useGroups(view === 'groups' ? tab : '', lo, hi, filter)
+  const sampleIndex = Number(query.get('sample') ?? -1)
+  const review = useMemo(
+    () =>
+      phone && params.itemId && (params.kind === 'evidence' || params.kind === 'trajectory')
+        ? evidence(phone, params.kind, params.itemId, sampleIndex)
+        : null,
+    [phone, params.kind, params.itemId, sampleIndex],
+  )
+  const now =
+    playhead ??
+    Math.max(
+      first,
+      Math.min(last, review?.points[review.index].measured_ms ?? (Number(query.get('time')) || initialTime)),
+    )
+  const slot = Math.floor((now - start) / hour)
+  const sampleNow = data.Series[slot]
+  const dist = data.Distribution[slot]
+  const tab = groupTabs.find((t) => slugs[t] === params.tab) ?? 'Grupy'
+  const groups = useGroups(view === 'groups' ? tab : '', lo, hi, filter, query, params, update)
   const comparison = groups.pair && groups.results ? groups.results[1].Series : undefined
   const [loaded, setLoaded] = useState<{ slot: number; rows: Tracks }>()
   const nextTrack = useRef<{ slot: number; rows: Tracks } | null>(null)
-  const [person, setPerson] = useState(false)
-  const restricted = !!cohorts[filter.cohort ?? '']?.MinAge
-  const needsTracks = !!manifest && !restricted && (view === 'map' || !!phone)
+  const person = !!phone && query.get('as') !== 'device'
+  const inspector =
+    ['Telefon', 'Miejsca', 'Trasy', 'Więcej'].find((t) => slugs[t] === query.get('inspect')) ?? 'Telefon'
+  const direction = useMemo(
+    () =>
+      query.has('source') && query.has('target')
+        ? { origin: query.get('source')!, destination: query.get('target')! }
+        : undefined,
+    [query],
+  )
+  const tripPage = Math.max(0, Math.floor(Number(query.get('page')) || 1) - 1)
+  const tripMetric = query.get('measure') === 'distance' ? 'Dystans' : 'Czas'
+  const tripFilter = useMemo<TripFilter | undefined>(
+    () =>
+      !phone || !params.itemId
+        ? undefined
+        : params.kind === 'trips'
+          ? { trip: params.itemId }
+          : params.kind === 'routes' && params.destination
+            ? { origin: params.itemId, destination: params.destination }
+            : undefined,
+    [phone, params.itemId, params.kind, params.destination],
+  )
+  const sections = viewSections(view, !!phone, restricted, !!manifest)
+  const activeTab = params.stayId ? 'places' : (params.tab ?? (pathname === '/people/hour' ? 'hour' : ''))
+  const section = sections.find((t) => slugs[t] === activeTab) ?? sections[0] ?? ''
+  const spatial = view === 'map' || (['overview', 'places'].includes(view) && section === sections[0])
+  const tripLines = useMemo(
+    () =>
+      phone && tripFilter
+        ? matchingTrips(phone.events, tripFilter, first, last + 1).map((t) => tripPoints(phone.points, t))
+        : undefined,
+    [phone, tripFilter, first, last],
+  )
+  const rows = useMemo(() => spatialRows(data, slot, restricted, layer), [data, slot, restricted, layer])
+  const selected = rows.find((row) => row.id === selection)
+  const panel = !!review || !!selected || query.has('inspect')
+  const canExplore = !!manifest && !restricted && !phone && spatial && layer === 'regions'
+  const detailArea =
+    canExplore && landmarks.some(([name]) => name === query.get('area'))
+      ? (query.get('area') ?? undefined)
+      : undefined
+  useLayoutEffect(() => {
+    if (detailArea) {
+      const fit = areaView(dist.Cells, detailArea, workspace.side)
+      if (fit && (camera.area !== detailArea || camera.z < detailZoom)) setCamera(fit)
+    } else if (camera.area) setCamera(initial)
+  }, [detailArea])
+  useEffect(() => {
+    if (!canExplore || busy) return
+    const area = camera.z >= detailZoom ? camera.area : undefined
+    if (area === detailArea) return
+    const timer = setTimeout(() => update({ area }, undefined, true), 180)
+    return () => clearTimeout(timer)
+  }, [camera, canExplore, detailArea, key, busy])
+  const needsTracks =
+    !busy &&
+    needsGps(
+      !!manifest,
+      restricted,
+      layer,
+      spatial,
+      !!phone && !tripFilter && ((panel && !selected && inspector === 'Telefon') || view === 'map'),
+      !!detailArea,
+    )
+  const weekly = view === 'groups' && groups.semantic
+  const periodOnly =
+    !!tripFilter ||
+    view === 'flows' ||
+    (restricted && ['map', 'places'].includes(view)) ||
+    (view === 'people' &&
+      !!phone &&
+      section !== 'Prognozy' &&
+      !(panel && (inspector === 'Telefon' || inspector === 'Więcej')))
+  useLayoutEffect(() => {
+    setHover(undefined)
+    setConflict(undefined)
+    if (action === 'POP') {
+      setPlayhead(undefined)
+      if (innerWidth < 960) setLeft(false)
+    }
+  }, [key])
+  useEffect(() => {
+    if (!playing) return
+    if (weekly || periodOnly) seek(now)
+    else if (Number(query.get('time')) < hours[slot] || Number(query.get('time')) >= hours[slot] + hour)
+      update({ time: Math.floor(now) }, undefined, true)
+  }, [weekly, periodOnly, slot, playing])
+  function sectionPath(target: View, name?: string, device?: Device | null) {
+    if (target === 'people' && device)
+      return '/people/' + personPath(device) + '/' + (slugs[name ?? ''] ?? 'summary')
+    if (!name || !slugs[name]) return paths[target]
+    return (target === 'overview' ? '/overview' : paths[target]) + '/' + slugs[name]
+  }
+  function showSection(next: string) {
+    if (next === section) return
+    update(
+      { page: undefined, category: undefined, selected: undefined },
+      sectionPath(view === 'map' && phone ? 'people' : view, next, phone),
+    )
+  }
+  function showTrips(next?: TripFilter) {
+    if (!phone) return
+    setPlayhead(undefined)
+    const base = '/map/people/' + personPath(phone)
+    const path = !next
+      ? '/map'
+      : 'trip' in next
+        ? base + '/trips/' + encodeURIComponent(next.trip)
+        : base + '/routes/' + encodeURIComponent(next.origin) + '/' + encodeURIComponent(next.destination)
+    update({ inspect: undefined, selected: undefined, sample: undefined, device: phone.id }, path)
+    if (!next) setCamera(initial)
+  }
+  function closePanel() {
+    if (review) {
+      if (location.state?.evidence) void go(-1)
+      else if (phone)
+        update({ sample: undefined, inspect: undefined }, sectionPath('people', 'Przejazdy', phone))
+      return
+    }
+    update({ inspect: undefined, selected: undefined })
+    origin.current?.focus({ preventScroll: true })
+    origin.current = null
+  }
+  function choose(id: string) {
+    origin.current = document.activeElement as HTMLElement
+    update({ selected: id, inspect: undefined, time: Math.floor(now) })
+    if (innerWidth < 960) setLeft(false)
+  }
+  function changeLayer(next: Layer) {
+    if (next === layer) return
+    const allowed = allowedLayer(next, restricted, !!manifest)
+    update(
+      {
+        layer: view === 'map' ? undefined : allowed,
+        selected: undefined,
+        inspect: undefined,
+        area: undefined,
+      },
+      view === 'map' ? '/map/' + allowed : undefined,
+    )
+  }
   const tracks = useMemo<Tracks>(() => {
     if (!needsTracks || loaded?.slot !== slot) return {}
     if (slot < hi) return loaded.rows
@@ -72,7 +245,13 @@ export function useDashboard() {
     )
   }, [needsTracks, loaded, slot, hi, last])
   useLayoutEffect(() => {
-    if (!needsTracks || loaded?.slot === slot) return
+    setTrackError(undefined)
+    if (!needsTracks) {
+      nextTrack.current = null
+      setLoaded(undefined)
+      return
+    }
+    if (loaded?.slot === slot) return
     if (nextTrack.current?.slot === slot) {
       setLoaded(nextTrack.current)
       return
@@ -84,11 +263,11 @@ export function useDashboard() {
         if (!signal.aborted) setLoaded({ slot, rows })
       })
       .catch(() => {
-        if (!signal.aborted) setError(true)
+        if (!signal.aborted) setTrackError(slot)
       })
     return () => controller.abort()
-  }, [needsTracks, slot, loaded?.slot])
-  const ahead = needsTracks && slot < hi ? slot + 1 : null
+  }, [needsTracks, slot, loaded?.slot, trackRetry])
+  const ahead = needsTracks && !detailArea && slot < hi ? slot + 1 : null
   useEffect(() => {
     if (ahead == null || nextTrack.current?.slot === ahead) return
     const controller = new AbortController()
@@ -100,30 +279,30 @@ export function useDashboard() {
       .catch(() => {})
     return () => controller.abort()
   }, [ahead])
-  // History holds route inputs only. Playback, date range and pins belong to the workspace.
-  const restore = useEffectEvent((state: { view: View; filter: Filter; tab: GroupTab }) => {
-    focus(state.filter, undefined, interval, state.view, state.tab)
-  })
-  useEffect(() => {
-    history.replaceState({ view, filter, tab }, '')
-    const pop = (e: PopStateEvent) => {
-      if (e.state?.view) restore(e.state)
+  const scroll = useRef(new Map<string, number[]>())
+  useLayoutEffect(() => {
+    const elements = ['.content', '.ranking', '.details'].map((s) => document.querySelector(s))
+    const saved = scroll.current.get(key)
+    if (saved) elements.forEach((el, i) => el?.scrollTo(0, saved[i]))
+    return () => {
+      scroll.current.set(
+        key,
+        elements.map((el) => el?.scrollTop ?? 0),
+      )
     }
-    window.addEventListener('popstate', pop)
-    return () => window.removeEventListener('popstate', pop)
-  }, [])
-  useEffect(() => {
-    const route = { view, filter, tab }
-    if (JSON.stringify(route) === JSON.stringify(history.state)) return
-    if (
-      history.state?.view === view &&
-      history.state.tab === tab &&
-      !!history.state.filter.cohort === !!filter.cohort &&
-      !!history.state.filter.device === !!filter.device
-    )
-      history.replaceState(route, '')
-    else history.pushState(route, '')
-  }, [view, filter, tab])
+  }, [key])
+  useLayoutEffect(() => {
+    if (detailArea) return
+    if (review) setCamera(center(coords(review.points[review.index]), 32))
+    else if (tripLines) setCamera(tripCamera(tripLines))
+    else if (filter.place) {
+      const p = places[filter.place]
+      setCamera(center([p.Lon, p.Lat], 4))
+    } else if (filter.region) {
+      const r = landmarks.find(([n]) => n === filter.region)
+      if (r) setCamera(center([r[1], r[2]], 2))
+    } else setCamera(initial)
+  }, [phone?.id, filter.place, filter.region, tripLines, review])
   const series = useMemo(() => data.Series.slice(lo, hi + 1), [data, lo, hi])
   useEffect(() => {
     document.documentElement.classList.toggle('dark', dark)
@@ -134,154 +313,184 @@ export function useDashboard() {
       prev = performance.now()
     function tick(t: number) {
       const dt = t - prev
-      if (view !== 'map' && dt < 65) {
-        frame = requestAnimationFrame(tick)
-        return
+      if (view === 'map' || dt >= 65) {
+        prev = t
+        setPlayhead((value) => (value === undefined ? undefined : Math.min(last, value + dt * speed)))
       }
-      prev = t
-      setNow((value) => Math.min(last, value + dt * speed))
       frame = requestAnimationFrame(tick)
     }
     frame = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(frame)
   }, [playing, scrubbing, speed, last, view])
   useEffect(() => {
-    if (now >= last) setPlaying(false)
-  }, [now, last])
-  const seek = useCallback(
-    (t: number, keepPlaying = false) => {
-      if (!keepPlaying) setPlaying(false)
-      if (review) {
-        setReview(null)
-        moveTo(initial)
-      }
-      setNow(Math.max(first, Math.min(last, t)))
-    },
-    [first, last, review, moveTo],
-  )
-  function play() {
-    if (playing) return setPlaying(false)
-    seek(now >= last ? first : now)
-    setPlaying(true)
-  }
-  async function load<T>(pending: (signal: AbortSignal) => Promise<T>, apply: (result: T) => void) {
-    request.current?.abort()
-    request.current = new AbortController()
-    const { signal } = request.current
-    setBusy(true)
-    setError(false)
-    try {
-      const result = await pending(signal)
-      if (!signal.aborted) {
-        setReview(null)
-        apply(result)
-      }
-    } catch {
-      if (!signal.aborted) setError(true)
-    } finally {
-      if (!signal.aborted) setBusy(false)
-    }
-  }
-  function selectPhone(next: Device, asPerson = true, range = interval, target: View = 'people') {
-    return load(
-      (signal) => Promise.all([inspect(next, range, signal), analyze({ device: next.id }, range, signal)]),
-      ([p, stats]) => {
-        setTab('Grupy')
-        setPlaying(false)
-        setView(target)
-        changeRange(range)
-        setPerson(asPerson)
-        setData(stats)
-        setFilter({ device: p.id })
-        setPhone(p)
-        if (innerWidth >= 1180 || !asPerson) setPanel(true)
-        moveTo(initial)
+    if (playing && now >= last) seek(last)
+  }, [now, last, playing])
+  function seek(t: number, keepPlaying = false) {
+    const time = Math.floor(Math.max(first, Math.min(last, t)))
+    setPlayhead(keepPlaying && playing ? time : undefined)
+    update(
+      {
+        time,
+        sample: undefined,
+        selected:
+          selected?.cluster && Math.floor((time - start) / hour) !== slot
+            ? undefined
+            : (selection ?? undefined),
       },
+      review ? '/map' : undefined,
+      keepPlaying,
     )
   }
-  function changeRange(range: [number, number]) {
-    if (range !== interval) setScrubbing(false)
-    setIntervalBounds(range)
-    setNow((t) => Math.max(hours[range[0]], Math.min(hours[range[1]] + hour - 1, t)))
-    if (innerWidth < 960) setLeft(false)
-    if (innerWidth < 1180) setPanel(false)
-  }
-  function navigate(target: View) {
-    request.current?.abort()
-    setBusy(false)
-    setError(false)
+  function play() {
+    if (playing) return seek(now)
     if (review) seek(now)
+    setPlayhead(now >= last ? first : now)
+  }
+  function selectPhone(next: Device, asPerson = true, range = interval, target: View = 'people') {
+    if (!phone && Object.values(filter).some(Boolean)) {
+      setConflict({
+        message: 'Profil telefonu dotyczy całego wybranego okresu. Otwarcie profilu usunie filtry populacji.',
+        proceed: () => focus({ device: next.id }, undefined, range, target, 'Grupy', { asPerson }),
+      })
+      return
+    }
+    return focus({ device: next.id }, undefined, range, target, 'Grupy', { asPerson })
+  }
+  function viewPath(target: View) {
+    if (target === view && !review && !tripFilter) return pathname
+    if (target === 'map' && layer !== 'regions') return '/map/' + layer
+    return sectionPath(target, undefined, phone)
+  }
+  function viewPatch(target: View) {
+    if (target === view && !review && !tripFilter) return {}
+    const keep = spatial && ['map', 'places', 'overview'].includes(target)
+    const device = target === 'groups' || target === 'overview' ? null : phone
+    return {
+      device: device?.id,
+      as: device && !person ? 'device' : undefined,
+      selected: keep ? (selection ?? undefined) : undefined,
+      inspect: device && panel && innerWidth >= 1180 ? slugs[inspector] : undefined,
+      layer: target !== 'map' && layer !== 'regions' ? layer : undefined,
+      sample: undefined,
+      page: undefined,
+      category: undefined,
+      q: undefined,
+    }
+  }
+  function href(target: View) {
+    const q = new URLSearchParams(query)
+    patchQuery(q, viewPatch(target))
+    return viewPath(target) + (q.size ? '?' + q : '')
+  }
+  function navigate(target: View, mapLayer?: Layer) {
+    if (phone && (target === 'groups' || target === 'overview')) {
+      setConflict({
+        message: 'Ten widok dotyczy populacji. Przejście zakończy analizę telefonu i zachowa okres.',
+        proceed: () => focus({}, undefined, interval, target),
+      })
+      return
+    }
     if (innerWidth < 960) setLeft(false)
-    if (innerWidth < 1180) setPanel(false)
-    if (phone && (target === 'groups' || target === 'overview')) return focus({}, undefined, interval, target)
-    if (target !== view) setTab('Grupy')
-    setView(target)
+    update(viewPatch(target), mapLayer ? '/map/' + mapLayer : viewPath(target))
+    if (tripFilter) setCamera(initial)
   }
   function focus(
     next: Filter,
     cluster?: Cluster,
     range = interval,
     target: View = view,
-    section = target === view ? tab : 'Grupy',
+    groupTab = target === view ? tab : 'Grupy',
+    options: { asPerson?: boolean; layer?: Layer; subsection?: string } = {},
   ) {
-    if (next.device && next.device !== phone?.id) {
-      const device = phones.find((p) => p.id === next.device)
-      if (device) return selectPhone(device, true, range, target)
-    }
-    if (JSON.stringify(next) === JSON.stringify(filter) && range[0] === lo && range[1] === hi) {
-      navigate(target)
-      setTab(section)
-      return
-    }
-    return load(
-      (signal) =>
-        Promise.all([
-          analyze(next, range, signal),
-          range !== interval && phone && next.device === phone.id ? inspect(phone, range, signal) : null,
-        ]),
-      ([result, detail]) => {
-        setTab(section)
-        setData(result)
-        changeRange(range)
-        setView(target)
-        setFilter(next)
-        if (next.device && phone) {
-          if (detail) setPhone(detail)
-          return
-        }
-        setPhone(null)
-        if (range !== interval && next === filter) return
-        if (!Object.values(next).some(Boolean)) setPanel(false)
-        if (next.place) {
-          const p = places[next.place]
-          moveTo(center([p.Lon, p.Lat], 4))
-        } else if (cluster) moveTo({ cx: cluster.X, cy: -cluster.Y, z: cluster.Cells.length > 1 ? 2.3 : 4 })
-        else if (next.region && (filter.region !== next.region || filter.cells || phone)) {
-          const [, lon, lat] = landmarks.find(([name]) => name === next.region)!
-          moveTo(center([lon, lat], 2))
-        } else if (!next.region && !next.cells && (filter.cells || filter.region || phone || !next.movement))
-          moveTo(initial)
+    setPlayhead(undefined)
+    const device = phones.find((p) => p.id === next.device)
+    const same = phone?.id === device?.id && target === view
+    const mapped = same && tripFilter
+    const age = !!cohorts[next.cohort ?? '']?.MinAge
+    const nextLayer = allowedLayer(options.layer ?? (device ? 'regions' : layer), age, !!manifest)
+    const name = options.subsection ?? (same ? section : '')
+    const path =
+      same && params.stayId && options.subsection === undefined
+        ? pathname
+        : target === 'groups'
+          ? groups.path(groupTab, same ? params.groupId : undefined)
+          : target === 'map'
+            ? mapped
+              ? pathname
+              : '/map/' + nextLayer
+            : sectionPath(target, name, device)
+    const asPerson = options.asPerson ?? person
+    update(
+      {
+        region: next.region,
+        cohort: next.cohort,
+        movement: next.movement,
+        origin: next.origin,
+        place: next.place,
+        cell: next.cells,
+        device: device?.id,
+        from: hours[range[0]],
+        until: hours[range[1]] + hour,
+        time: Math.floor(Math.max(hours[range[0]], Math.min(now, hours[range[1]] + hour - 1))),
+        as: device && !asPerson ? 'device' : undefined,
+        inspect:
+          device && !mapped && (innerWidth >= 1180 || !asPerson)
+            ? slugs[same ? inspector : 'Telefon']
+            : undefined,
+        selected: undefined,
+        area: undefined,
+        sample: undefined,
+        page: undefined,
+        measure: undefined,
+        layer: target !== 'map' && nextLayer !== 'regions' ? nextLayer : undefined,
+        source: same ? direction?.origin : undefined,
+        target: same ? direction?.destination : undefined,
+        poi: !age && !device && (poi || !!next.place),
+        flows: !age && !device && flows,
+        q: undefined,
       },
+      path,
     )
+    if (innerWidth < 960) setLeft(false)
+    if (cluster) moveTo({ cx: cluster.X, cy: -cluster.Y, z: cluster.Cells.length > 1 ? 2.3 : 4 })
+  }
+  function reset() {
+    setPlayhead(undefined)
+    setConflict(undefined)
+    setCamera(initial)
+    void go('/')
+    document.querySelector('.content')?.scrollTo(0, 0)
+    document.querySelector('.ranking')?.scrollTo(0, 0)
+  }
+  function applyFilter(patch: Filter, target = view) {
+    const run = () => focus({ ...filter, device: undefined, ...patch }, undefined, interval, target)
+    if (phone)
+      setConflict({
+        message: 'Filtry populacji wymagają zamknięcia profilu telefonu. Okres zostanie zachowany.',
+        proceed: run,
+      })
+    else run()
   }
   function sample(item: Review, index = item.index) {
     const point = item.points[index]
-    if (!point) return
-    setPlaying(false)
-
-    seek(point.measured_ms)
-    setTab('Grupy')
-    setView('map')
-    setPanel(true)
-    setReview({ ...item, index })
-    moveTo(center(coords(point), 32))
+    if (!phone || !point) return
+    setPlayhead(undefined)
+    const path =
+      '/map/people/' +
+      personPath(phone) +
+      (item.trajectory ? '/trajectory/' : '/evidence/') +
+      encodeURIComponent(item.source_id)
+    update(
+      { device: phone.id, time: point.measured_ms, sample: index, selected: undefined, inspect: 'phone' },
+      path,
+      !!review,
+      { evidence: !!location.state?.evidence || !review },
+    )
   }
   function pick(hit: Hit) {
-    if (hit.region)
-      focus({ ...(phone ? {} : filter), region: filter.region === hit.region ? undefined : hit.region })
-    else if (hit.place) focus({ ...(phone ? {} : filter), place: hit.place })
-    else if (hit.cluster) focus({ ...(phone ? {} : filter), cells: hit.cluster.Cells }, hit.cluster)
+    if (hit.place) applyFilter({ place: hit.place })
     else if (review && hit.point) sample(review, review.points.indexOf(hit.point))
+    else if (hit.cluster || hit.region) choose(hit.id)
   }
   function visit(t: number) {
     navigate('map')
@@ -294,18 +503,42 @@ export function useDashboard() {
     setCompare(true)
     selectPhone(phones.find((p) => p.id === data[0].phone_id)!)
   }
-  function zoom(multiplier: number) {
-    moveTo({ ...camera, z: Math.min(110, Math.max(0.82, camera.z * multiplier)) })
-  }
   return {
+    overview,
+    query,
+    params,
+    update,
+    href,
+    currentURL: pathname + location.search,
+    restoreURL: (url: string) => {
+      setPlayhead(undefined)
+      if (innerWidth < 960) setLeft(false)
+      void go(dashboardPath(url))
+    },
     view,
+    sections,
+    section,
+    showSection,
+    inspector,
+    setInspector: (item: string) => update({ inspect: slugs[item] }),
+    direction,
+    setDirection: (filter: TripFilter) => {
+      if ('origin' in filter) update({ page: undefined, source: filter.origin, target: filter.destination })
+    },
+    tripFilter,
+    tripLines,
+    tripPage,
+    setTripPage: (n: number) => update({ page: n + 1 }),
+    tripMetric,
+    setTripMetric: (m: string) => update({ measure: m === 'Czas' ? undefined : 'distance' }),
+    showTrips,
     navigate,
     left,
     setLeft,
     tab,
-    setTab,
+    setTab: (t: GroupTab, id?: string) => update({}, groups.path(t, id)),
     person,
-    setPerson,
+    setPerson: (value: boolean) => update({ as: value ? undefined : 'device' }),
     tracks,
     restricted,
     groups,
@@ -314,10 +547,29 @@ export function useDashboard() {
     hi,
     series,
     panel,
-    setPanel,
+    setPanel: (open: boolean) => update({ inspect: open ? slugs[inspector] : undefined }),
     expanded,
-    setExpanded,
-    error,
+    setExpanded: (value: boolean) => update({ chart: value ? (query.get('chart') ?? 'line') : undefined }),
+    error: needsTracks && trackError === slot ? () => setTrackRetry((n) => n + 1) : null,
+    loadingTracks: needsTracks && loaded?.slot !== slot && trackError !== slot,
+    weekly,
+    periodOnly,
+    layer,
+    changeLayer,
+    rows,
+    selected,
+    choose,
+    hover,
+    setHover,
+    flows,
+    setFlows: (flows: boolean) => update({ flows }),
+    poi,
+    setPoi: (poi: boolean) => update({ poi }),
+    reset,
+    closePanel,
+    applyFilter,
+    conflict,
+    setConflict,
     busy,
     data,
     filter,
@@ -339,7 +591,8 @@ export function useDashboard() {
     setCamera,
     moveTo,
     scrollZoom,
-    zoom,
+    canExplore,
+    detailArea,
     pick,
     slot,
     now,
@@ -347,7 +600,7 @@ export function useDashboard() {
     scrubbing,
     setScrubbing,
     speed,
-    setSpeed,
+    setSpeed: (speed: number) => update({ speed }),
     play,
     seek,
   }
