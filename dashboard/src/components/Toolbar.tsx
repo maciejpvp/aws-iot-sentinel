@@ -1,6 +1,6 @@
 import notice from '../LICENSE-Laytrace?raw'
 import { useEffect, useRef, useState } from 'react'
-import { PanelRight, Settings2, Moon, Radar, PanelLeft, ChevronRight, Search, Sun } from 'lucide-react'
+import { PanelRight, Settings2, Moon, PanelLeft, ChevronRight, Search, Sun } from 'lucide-react'
 import { Dialog, DialogTrigger, DialogContent } from './ui/dialog'
 import { Button } from './ui/button'
 import { Input } from './ui/input'
@@ -263,7 +263,10 @@ export function Toolbar({ d }: { d: Dashboard }) {
     <header className="between border-b bg-card px-4 shrink-0 h-14 max-lg:h-auto max-lg:flex-wrap max-lg:gap-y-0">
       <div className="flex h-12 items-center gap-2">
         <button className="brand" onClick={() => d.focus({}, undefined, undefined, 'overview')}>
-          <Radar size={25} />
+          <svg width="25" height="25" viewBox="7 7 50 50" fill="currentColor" aria-hidden="true">
+            <path d="M8 28 17 24 22 10 32 14 42 10 47 24 56 28 52 32H12Z" />
+            <path d="M13 37H28L32 40 36 37H51L46 49H37L32 44 27 49H18Z" />
+          </svg>
           SENTINEL
         </button>
         <Button
