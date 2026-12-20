@@ -22,6 +22,10 @@ Terraform jest jedynym źródłem definicji infrastruktury AWS. Na razie tworzym
 ## Reguły projektowania
 
 - Jedyny root aplikacji to `infra/envs/dev`. Konfiguruje dostawcę, backend i moduły. Każdy równoległy stos ma własny identyfikator i klucz stanu.
+- Powtarzalne zasoby opisujemy mapą konfiguracji i `for_each`. Klucze są częścią adresów w stanie. Wspólne ustawienia pozostają przy zasobie, a różnice zapisujemy wprost w obiektach mapy. Zasoby o różnych zadaniach deklarujemy oddzielnie. Moduł grupuje jedną odpowiedzialność systemu.
+- Zależności wyrażamy odwołaniem do zasobu. `depends_on` zachowujemy tam, gdzie odwołanie do ARN roli nie zapewnia gotowości jej polityki. `count` służy do włączania pojedynczych elementów stosu, np. aplikacji po etapie ECR.
+- [Root dev](../infra/envs/dev/stack.tf) wybiera razem limity workera Batch i skanu Athena. Clean ma 2048 MiB, 600 s i 10 MiB na zapytanie. Wariant `application=true` ma 8192 MiB, 3600 s i 2 GiB na zapytanie. Moduły `compute` i `lake` otrzymują odpowiednio `limits` i `scan_limit_bytes`.
+- Funkcje sterujące wydaniem opisuje [mapa w workflow](../infra/modules/workflow/functions.tf). Klucz wybiera handler Go. [Definicja stanów](../infra/modules/workflow/states.tf) określa kolejność wywołań, a [polityka maszyny](../infra/modules/workflow/iam.tf) jej uprawnienia. Funkcje HTTP korzystają ze wspólnego [kontraktu tras](aws-refactor.md#api-i-tożsamość).
 - Przypiąć Terraform z obsługą mock_provider, co najmniej 1.7, określić ograniczenia dostawców i wersje modułów zewnętrznych. Commitować pliki .terraform.lock.hcl dla rootów. Nie przechowywać w repozytorium stanu, planów z danymi środowiska ani poświadczeń.
 - Moduły przyjmują jawne identyfikatory, nazwy, limity i prefiksy. Dane środowiskowe, np. identyfikatory podsieci, rozstrzyga root. Unikać odczytów aktywnego konta w środku modułu, kiedy wynik można przekazać jako wejście.
 - Walidować typy, wartości dodatnie, zakresy, rozłączne prefiksy i dozwolone środowiska. Definicje Glue i schematy testów mają korzystać z tej samej wersjonowanej specyfikacji kolumn. Terraform nie powiela SQL ani logiki walidacji pomiarów.

@@ -1,6 +1,10 @@
-variable "analytics" {
-  type    = bool
-  default = false
+variable "scan_limit_bytes" {
+  type     = number
+  nullable = false
+  validation {
+    condition     = var.scan_limit_bytes >= 10485760
+    error_message = "Set a per-query scan limit of at least 10 MiB."
+  }
 }
 variable "name" { type = string }
 variable "account_id" { type = string }
@@ -50,7 +54,7 @@ resource "aws_s3_bucket_lifecycle_configuration" "lake" {
 }
 
 resource "aws_s3_bucket_policy" "tls" {
-  for_each = aws_s3_bucket.lake
+  for_each = aws_s3_bucket_public_access_block.lake
   bucket   = each.value.bucket
   policy = jsonencode({
     Version = "2012-10-17"
@@ -62,7 +66,6 @@ resource "aws_s3_bucket_policy" "tls" {
       Condition = { Bool = { "aws:SecureTransport" = "false" } }
     }]
   })
-  depends_on = [aws_s3_bucket_public_access_block.lake]
 }
 
 resource "aws_glue_catalog_database" "clean" {
@@ -111,7 +114,7 @@ resource "aws_athena_workgroup" "dev" {
   force_destroy = true
   configuration {
     enforce_workgroup_configuration    = true
-    bytes_scanned_cutoff_per_query     = var.analytics ? 2147483648 : 10485760
+    bytes_scanned_cutoff_per_query     = var.scan_limit_bytes
     publish_cloudwatch_metrics_enabled = true
     engine_version { selected_engine_version = "Athena engine version 3" }
     result_configuration {

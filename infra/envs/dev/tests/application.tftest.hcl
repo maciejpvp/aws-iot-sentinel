@@ -13,6 +13,7 @@ mock_provider "aws" {
     defaults = { arn = "arn:aws:cloudfront::123456789012:function/spa" }
   }
 }
+
 run "workflow" {
   command = plan
   module { source = "../../modules/workflow" }
@@ -28,10 +29,31 @@ run "workflow" {
     archive    = "tests/site/index.html"
   }
   assert {
-    condition     = output.removable && aws_sfn_state_machine.release.type == "STANDARD" && local.states.Analytics.MaxConcurrency == 1 && local.states.Analytics.Next == "Export" && local.states.Export.Next == "Publish" && local.states.Export.Catch[0].Next == "Failed" && local.states.Publish.Default == "Done"
+    condition = (
+      local.controls.prepare.permissions == [
+        { Action = ["s3:GetObject"], Resource = ["arn:aws:s3:::iot-dev-test-data/control/*"] }
+      ] &&
+      local.controls.activate.permissions == [
+        { Action = ["s3:GetObject"], Resource = ["arn:aws:s3:::iot-dev-test-data/work/*/published/*/manifest.json"] },
+        { Action = ["s3:GetObject", "s3:PutObject"], Resource = ["arn:aws:s3:::iot-dev-test-data/published/active.json"] }
+      ]
+    )
+    error_message = "Only activation can write the active release pointer."
+  }
+  assert {
+    condition = (
+      output.removable &&
+      aws_sfn_state_machine.release.type == "STANDARD" &&
+      local.states.Analytics.MaxConcurrency == 1 &&
+      local.states.Analytics.Next == "Export" &&
+      local.states.Export.Next == "Publish" &&
+      local.states.Export.Catch[0].Next == "Failed" &&
+      local.states.Publish.Default == "Done"
+    )
     error_message = "Only promote a completed export. Historical runs must be able to skip promotion."
   }
 }
+
 run "api" {
   command = plan
   module { source = "../../modules/api" }
@@ -43,10 +65,25 @@ run "api" {
     client  = "test"
   }
   assert {
-    condition     = output.protected && length(output.routes) == length(aws_lambda_permission.api) && endswith(aws_lambda_permission.api["device"].source_arn, "/GET/api/v1/devices/*") && contains(aws_apigatewayv2_route.fn["device"].authorization_scopes, "sentinel/devices")
+    condition = (
+      local.endpoints.active.reads == [] &&
+      local.endpoints.device.reads == ["devices", "gps"] &&
+      [for key, route in local.endpoints : key if contains(route.reads, "gps")] == ["device"] &&
+      [for key, route in local.endpoints : key if contains(route.reads, "aggregate")] == ["groups", "population", "workspace"]
+    )
+    error_message = "Keep the pointer, aggregate indexes and GPS reads isolated by handler."
+  }
+  assert {
+    condition = (
+      output.protected &&
+      length(output.routes) == length(aws_lambda_permission.api) &&
+      endswith(aws_lambda_permission.api["device"].source_arn, "/GET/api/v1/devices/*") &&
+      contains(aws_apigatewayv2_route.fn["device"].authorization_scopes, "sentinel/devices")
+    )
     error_message = "JWT, permissions and removable resources for each handler."
   }
 }
+
 run "auth" {
   command = plan
   module { source = "../../modules/auth" }
@@ -56,10 +93,15 @@ run "auth" {
     domain = "example.org"
   }
   assert {
-    condition     = output.removable && !aws_cognito_user_pool_client.spa.generate_secret && aws_cognito_user_pool.dev.admin_create_user_config[0].allow_admin_create_user_only
+    condition = (
+      output.removable &&
+      !aws_cognito_user_pool_client.spa.generate_secret &&
+      aws_cognito_user_pool.dev.admin_create_user_config[0].allow_admin_create_user_only
+    )
     error_message = "Invite only. Never embed a client secret."
   }
 }
+
 run "site" {
   command = plan
   module { source = "../../modules/frontend" }
@@ -71,7 +113,20 @@ run "site" {
     dist   = "tests/site"
   }
   assert {
-    condition     = output.removable && output.api_uncached && aws_cloudfront_distribution.site.ordered_cache_behavior[0].path_pattern == "/api/*" && aws_cloudfront_origin_access_control.site.signing_behavior == "always"
+    condition = (
+      aws_s3_object.site["index.html"].content_type == "text/html" &&
+      aws_s3_object.site["index.html"].cache_control == "no-store" &&
+      aws_s3_object.config.cache_control == "no-store"
+    )
+    error_message = "Always reload the HTML entry point and login configuration."
+  }
+  assert {
+    condition = (
+      output.removable &&
+      output.api_uncached &&
+      aws_cloudfront_distribution.site.ordered_cache_behavior[0].path_pattern == "/api/*" &&
+      aws_cloudfront_origin_access_control.site.signing_behavior == "always"
+    )
     error_message = "Private, removable SPA and uncached API."
   }
 }

@@ -74,6 +74,8 @@ Cognito dopuszcza konta zakładane przez administratora. SPA pobiera publiczne a
 
 [Kontrakt tras](../contracts/v1/endpoints.json) jest osadzony w jednym bootstrapie ARM64. HANDLER wybiera operację osobnej funkcji. CI sprawdza rejestrację tras w Go i plan pełnego stosu z artefaktami. Nazwa handlera jest kluczem for_each. Zachowuj klucz przy zmianach limitów.
 
+Każda funkcja HTTP czyta `published/active.json`. Pole `reads` wymienia dodatkowe dane wydania. Przykładowo `active` ma `[]`, a `device` ma `["devices", "gps"]`. [Moduł API](../infra/modules/api/main.tf) mapuje nazwy `devices`, `aggregate` i `gps` na dozwolone klucze S3. Odczyt GPS wymaga zakresu `sentinel/devices`. Pole rozszerza v1 bez zmiany żądań i odpowiedzi HTTP. Dekoder Go pomija dodatkowe metadane. Nowa konfiguracja Terraform wymaga pola przy każdej trasie, więc wdrażaj ją z odpowiadającym jej plikiem JSON i przebudowanym pakietem Lambda.
+
 | Trasy pod /api/v1 | Warunek | Wynik |
 |---|---|---|
 | GET workspace, GET population, POST groups | sentinel/analytics i grupa analysts lub devices | Metadane, rozkłady z prognozą, ocena warunków. Szczegóły tylko z dodatkowym dostępem urządzeń. |

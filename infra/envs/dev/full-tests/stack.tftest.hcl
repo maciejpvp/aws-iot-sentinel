@@ -41,7 +41,13 @@ run "integrated" {
     device_certificates = { p001 = "arn:aws:iot:eu-central-1:123456789012:cert/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }
   }
   assert {
-    condition     = length(module.api[0].routes) == 8 && module.api[0].protected && module.frontend[0].removable && module.auth[0].removable && module.workflow[0].removable && module.ingestion[0].stream == local.name
+    condition = (
+      local.limits.worker == { memory_mib = 8192, timeout_seconds = 3600 } &&
+      local.limits.scan_bytes == 2147483648 &&
+      length(module.api[0].routes) == 8 && module.api[0].protected &&
+      module.frontend[0].removable && module.auth[0].removable &&
+      module.workflow[0].removable && module.ingestion[0].stream == local.name
+    )
     error_message = "Wire all dev services with the built Lambda and dashboard."
   }
 }

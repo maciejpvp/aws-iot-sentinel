@@ -17,6 +17,7 @@ run "bounded_temporary_worker" {
     table        = "positions"
     repository   = "iot-dev-test"
     image_digest = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    limits       = { memory_mib = 2048, timeout_seconds = 600 }
     network      = { subnet_id = "subnet-12345678", security_group_id = "sg-12345678", assign_public_ip = false }
   }
   override_resource {

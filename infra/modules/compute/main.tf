@@ -27,6 +27,10 @@ resource "aws_batch_job_queue" "dev" {
   }
 }
 
+locals {
+  public_ip = var.network.assign_public_ip ? "ENABLED" : "DISABLED"
+}
+
 resource "aws_batch_job_definition" "clean" {
   name                       = var.name
   type                       = "container"
@@ -35,7 +39,7 @@ resource "aws_batch_job_definition" "clean" {
   propagate_tags             = true
   parameters                 = { job = "control/r01/duplicate-job.json" }
   retry_strategy { attempts = 1 }
-  timeout { attempt_duration_seconds = var.analytics ? 3600 : 600 }
+  timeout { attempt_duration_seconds = var.limits.timeout_seconds }
   container_properties = jsonencode({
     image            = "${var.account_id}.dkr.ecr.${var.region}.amazonaws.com/${var.repository}@${var.image_digest}"
     executionRoleArn = aws_iam_role.worker["execution"].arn
@@ -43,10 +47,10 @@ resource "aws_batch_job_definition" "clean" {
     command          = ["-bucket", var.bucket, "-job", "Ref::job", "-database", var.database, "-table", var.table, "-timeout", "9m"]
     resourceRequirements = [
       { type = "VCPU", value = "1" },
-      { type = "MEMORY", value = var.analytics ? "8192" : "2048" }
+      { type = "MEMORY", value = tostring(var.limits.memory_mib) }
     ]
     runtimePlatform      = { cpuArchitecture = "X86_64", operatingSystemFamily = "LINUX" }
-    networkConfiguration = { assignPublicIp = var.network.assign_public_ip ? "ENABLED" : "DISABLED" }
+    networkConfiguration = { assignPublicIp = local.public_ip }
     logConfiguration = {
       logDriver = "awslogs"
       options = {

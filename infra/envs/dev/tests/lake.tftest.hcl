@@ -4,8 +4,9 @@ run "private_ephemeral_lake" {
   command = plan
   module { source = "../../modules/lake" }
   variables {
-    account_id = "123456789012"
-    name       = "iot-dev-123456789012-eu-central-1-test"
+    scan_limit_bytes = 10485760
+    account_id       = "123456789012"
+    name             = "iot-dev-123456789012-eu-central-1-test"
   }
   assert {
     condition = length(distinct(values(output.buckets))) == 3 && alltrue([for k, b in aws_s3_bucket.lake :

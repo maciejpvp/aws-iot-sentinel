@@ -1,6 +1,16 @@
 locals {
-  name = "iot-dev-${var.dev_target.account_id}-${var.dev_target.region}-${var.stack_id}"
-  full = var.repository_only ? 0 : 1
+  name        = "iot-dev-${var.dev_target.account_id}-${var.dev_target.region}-${var.stack_id}"
+  stack_count = var.repository_only ? 0 : 1
+
+  clean_limits = {
+    worker     = { memory_mib = 2048, timeout_seconds = 600 }
+    scan_bytes = 10485760
+  }
+  application_limits = {
+    worker     = { memory_mib = 8192, timeout_seconds = 3600 }
+    scan_bytes = 2147483648
+  }
+  limits = var.application ? local.application_limits : local.clean_limits
 }
 
 # The repository is the only resource needed to push the first immutable image.
@@ -38,21 +48,22 @@ data "aws_security_group" "dev" {
 }
 
 module "lake" {
-  count      = local.full
-  source     = "../../modules/lake"
-  analytics  = var.application
-  name       = local.name
-  account_id = var.dev_target.account_id
+  count            = local.stack_count
+  source           = "../../modules/lake"
+  scan_limit_bytes = local.limits.scan_bytes
+  name             = local.name
+  account_id       = var.dev_target.account_id
 }
 
 module "compute" {
-  analytics    = var.application
-  count        = local.full
+  count        = local.stack_count
   source       = "../../modules/compute"
   name         = local.name
   region       = var.dev_target.region
   account_id   = var.dev_target.account_id
   network      = var.network
+  analytics    = var.application
+  limits       = local.limits.worker
   bucket       = module.lake[0].buckets.data
   database     = module.lake[0].database
   table        = module.lake[0].table

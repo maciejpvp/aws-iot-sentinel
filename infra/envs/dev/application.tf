@@ -2,12 +2,14 @@ variable "application" {
   type    = bool
   default = false
 }
+
 locals {
-  app     = var.application ? local.full : 0
-  archive = "${path.root}/../../../bin/lambda.zip"
+  application_count = var.application ? local.stack_count : 0
+  archive           = "${path.root}/../../../bin/lambda.zip"
 }
+
 module "workflow" {
-  count      = local.app
+  count      = local.application_count
   source     = "../../modules/workflow"
   name       = local.name
   account    = var.dev_target.account_id
@@ -19,15 +21,17 @@ module "workflow" {
   definition = module.compute[0].definition
   archive    = local.archive
 }
+
 module "auth" {
-  count  = local.app
+  count  = local.application_count
   source = "../../modules/auth"
   name   = local.name
   region = var.dev_target.region
   domain = module.frontend[0].domain
 }
+
 module "api" {
-  count   = local.app
+  count   = local.application_count
   source  = "../../modules/api"
   name    = local.name
   bucket  = module.lake[0].buckets.data
@@ -35,8 +39,9 @@ module "api" {
   issuer  = module.auth[0].issuer
   client  = module.auth[0].client
 }
+
 module "frontend" {
-  count  = local.app
+  count  = local.application_count
   source = "../../modules/frontend"
   name   = local.name
   api    = module.api[0].domain
@@ -44,6 +49,11 @@ module "frontend" {
   client = module.auth[0].client
   dist   = "${path.root}/../../../dashboard/dist"
 }
+
 output "application" {
-  value = local.app == 1 ? { domain = module.frontend[0].domain, pool = module.auth[0].pool, workflow = module.workflow[0].arn } : null
+  value = local.application_count == 1 ? {
+    domain   = module.frontend[0].domain
+    pool     = module.auth[0].pool
+    workflow = module.workflow[0].arn
+  } : null
 }

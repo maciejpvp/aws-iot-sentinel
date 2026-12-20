@@ -104,6 +104,10 @@ run "dev_stack" {
       aws_ecr_repository.worker.force_delete &&
       aws_ecr_repository.worker.image_tag_mutability == "IMMUTABLE" &&
       length(module.compute) == 1 &&
+      length(module.ingestion) == 0 &&
+      length(module.api) == 0 &&
+      local.limits.worker == { memory_mib = 2048, timeout_seconds = 600 } &&
+      local.limits.scan_bytes == 10485760 &&
       length(module.lake) == 1 &&
       module.compute[0].queue == local.name &&
       module.lake[0].workgroup == local.name
@@ -115,11 +119,18 @@ run "dev_stack" {
 run "repository_bootstrap" {
   command = plan
   variables {
-    repository_only = true
-    image_digest    = ""
+    repository_only     = true
+    application         = true
+    device_certificates = { p001 = "arn:aws:iot:eu-central-1:123456789012:cert/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }
+    image_digest        = ""
   }
   assert {
-    condition     = length(module.compute) == 0 && length(module.lake) == 0 && aws_ecr_repository.worker.force_delete
+    condition = (
+      length(module.compute) == 0 && length(module.lake) == 0 &&
+      length(module.ingestion) == 0 && length(module.workflow) == 0 &&
+      length(module.api) == 0 && length(module.auth) == 0 && length(module.frontend) == 0 &&
+      aws_ecr_repository.worker.force_delete
+    )
     error_message = "Bootstrap must only create a removable repository."
   }
 }

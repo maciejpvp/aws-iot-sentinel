@@ -3,24 +3,14 @@ variable "api" { type = string }
 variable "login" { type = string }
 variable "client" { type = string }
 variable "dist" { type = string }
-resource "aws_s3_bucket" "site" {
-  bucket              = "${var.name}-site"
-  force_destroy       = true
-  object_lock_enabled = false
-}
-resource "aws_s3_bucket_public_access_block" "site" {
-  bucket                  = aws_s3_bucket.site.id
-  block_public_acls       = true
-  block_public_policy     = true
-  ignore_public_acls      = true
-  restrict_public_buckets = true
-}
+
 resource "aws_cloudfront_origin_access_control" "site" {
   name                              = var.name
   origin_access_control_origin_type = "s3"
   signing_behavior                  = "always"
   signing_protocol                  = "sigv4"
 }
+
 resource "aws_cloudfront_function" "spa" {
   name    = var.name
   runtime = "cloudfront-js-2.0"
@@ -33,9 +23,11 @@ resource "aws_cloudfront_function" "spa" {
  }
  JS
 }
+
 data "aws_cloudfront_cache_policy" "off" { name = "Managed-CachingDisabled" }
 data "aws_cloudfront_cache_policy" "assets" { name = "Managed-CachingOptimized" }
 data "aws_cloudfront_origin_request_policy" "api" { name = "Managed-AllViewerExceptHostHeader" }
+
 resource "aws_cloudfront_distribution" "site" {
   enabled          = true
   comment          = var.name
@@ -96,29 +88,15 @@ resource "aws_cloudfront_distribution" "site" {
     }
   }
 }
-resource "aws_s3_bucket_policy" "site" {
-  bucket     = aws_s3_bucket.site.id
-  policy     = jsonencode({ Version = "2012-10-17", Statement = [{ Effect = "Allow", Principal = { Service = "cloudfront.amazonaws.com" }, Action = "s3:GetObject", Resource = "${aws_s3_bucket.site.arn}/*", Condition = { StringEquals = { "AWS:SourceArn" = aws_cloudfront_distribution.site.arn } } }] })
-  depends_on = [aws_s3_bucket_public_access_block.site]
-}
-resource "aws_s3_object" "site" {
-  for_each      = fileset(var.dist, "**")
-  force_destroy = true
-  bucket        = aws_s3_bucket.site.id
-  key           = each.key
-  source        = "${var.dist}/${each.key}"
-  source_hash   = filesha256("${var.dist}/${each.key}")
-  content_type  = lookup({ html = "text/html", js = "text/javascript", css = "text/css", svg = "image/svg+xml", woff2 = "font/woff2", png = "image/png" }, element(reverse(split(".", each.key)), 0), "application/octet-stream")
-  cache_control = startswith(each.key, "assets/") ? "public,max-age=31536000,immutable" : "no-store"
-}
-resource "aws_s3_object" "config" {
-  force_destroy = true
-  bucket        = aws_s3_bucket.site.id
-  key           = "auth.json"
-  content       = jsonencode({ login = var.login, client = var.client })
-  content_type  = "application/json"
-  cache_control = "no-store"
-}
+
 output "domain" { value = aws_cloudfront_distribution.site.domain_name }
-output "removable" { value = aws_s3_object.config.force_destroy && alltrue([for f in aws_s3_object.site : f.force_destroy]) && aws_s3_bucket.site.force_destroy && !aws_cloudfront_distribution.site.retain_on_delete && aws_s3_bucket_public_access_block.site.restrict_public_buckets }
+output "removable" {
+  value = (
+    aws_s3_object.config.force_destroy &&
+    alltrue([for f in aws_s3_object.site : f.force_destroy]) &&
+    aws_s3_bucket.site.force_destroy &&
+    !aws_cloudfront_distribution.site.retain_on_delete &&
+    aws_s3_bucket_public_access_block.site.restrict_public_buckets
+  )
+}
 output "api_uncached" { value = aws_cloudfront_distribution.site.ordered_cache_behavior[0].cache_policy_id == data.aws_cloudfront_cache_policy.off.id }

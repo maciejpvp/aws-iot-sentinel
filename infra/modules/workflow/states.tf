@@ -1,0 +1,112 @@
+locals {
+  retry = [{
+    ErrorEquals = [
+      "Lambda.ServiceException", "Lambda.AWSLambdaException",
+      "Lambda.SdkClientException", "Lambda.TooManyRequestsException",
+      "Batch.ServerException", "Athena.TooManyRequestsException", "Athena.InternalServerException"
+    ]
+    IntervalSeconds = 3
+    MaxAttempts     = 3
+    BackoffRate     = 2
+  }]
+  failure = [{ ErrorEquals = ["States.ALL"], ResultPath = null, Next = "Failed" }]
+
+  jobs = {
+    Clean = {
+      next    = "Features"
+      command = "States.Array('-bucket','${var.bucket}','-job',$.job,'-database','${var.database}','-table','positions','-timeout','55m')"
+    }
+    Features = {
+      next    = "Analytics"
+      command = "States.Array('-bucket','${var.bucket}','-stage','features','-job',$.Clean,'-date',$.Date,'-prefix',States.Format('{}/features',$.Prefix),'-timeout','55m')"
+    }
+    Export = {
+      next    = "Publish"
+      command = "States.Array('-bucket','${var.bucket}','-stage','export','-job',$.Clean,'-date',$.Date,'-prefix',$.Prefix,'-timeout','55m')"
+    }
+  }
+
+  batch_states = {
+    for stage, job in local.jobs : stage => {
+      Type           = "Task"
+      Resource       = "arn:aws:states:::batch:submitJob.sync"
+      TimeoutSeconds = 3900
+      Retry          = local.retry
+      Catch          = local.failure
+      ResultPath     = null
+      Next           = job.next
+      Parameters = {
+        JobName            = "${var.name}-${stage}"
+        JobDefinition      = var.definition
+        JobQueue           = var.queue
+        ContainerOverrides = { "Command.$" = job.command }
+      }
+    }
+  }
+
+  states = merge(local.batch_states, {
+    Prepare = {
+      Type           = "Task"
+      Resource       = "arn:aws:states:::lambda:invoke"
+      TimeoutSeconds = 60
+      Parameters     = { FunctionName = module.control["prepare"].arn, "Payload.$" = "$" }
+      OutputPath     = "$.Payload"
+      Retry          = local.retry
+      Catch          = local.failure
+      Next           = "Clean"
+    }
+    Analytics = {
+      Type           = "Map"
+      ItemsPath      = "$.SQL"
+      MaxConcurrency = 1
+      ResultPath     = null
+      Catch          = local.failure
+      Next           = "Export"
+      ItemSelector = {
+        "Database.$" = "$$.Map.Item.Value.Database"
+        "Query.$"    = "$$.Map.Item.Value.Query"
+        "Token.$"    = "States.UUID()"
+      }
+      ItemProcessor = {
+        ProcessorConfig = { Mode = "INLINE" }
+        StartAt         = "Athena"
+        States = {
+          Athena = {
+            Type           = "Task"
+            Resource       = "arn:aws:states:::athena:startQueryExecution.sync"
+            TimeoutSeconds = 900
+            Retry          = local.retry
+            ResultPath     = null
+            End            = true
+            Parameters = {
+              "QueryString.$"        = "$.Query"
+              "ClientRequestToken.$" = "$.Token"
+              QueryExecutionContext  = { "Database.$" = "$.Database" }
+              WorkGroup              = var.name
+            }
+          }
+        }
+      }
+    }
+    Publish = {
+      Type    = "Choice"
+      Choices = [{ Variable = "$.activate", BooleanEquals = true, Next = "Activate" }]
+      Default = "Done"
+    }
+    Activate = {
+      Type           = "Task"
+      Resource       = "arn:aws:states:::lambda:invoke"
+      TimeoutSeconds = 60
+      Parameters = {
+        FunctionName = module.control["activate"].arn
+        Payload      = { "prefix.$" = "$.Release", "expected.$" = "$.expected" }
+      }
+      Retry      = local.retry
+      Catch      = local.failure
+      ResultPath = null
+      Next       = "Done"
+    }
+    Done   = { Type = "Pass", OutputPath = "$.Release", End = true }
+    Failed = { Type = "Fail", Error = "ReleaseFailed" }
+  })
+}

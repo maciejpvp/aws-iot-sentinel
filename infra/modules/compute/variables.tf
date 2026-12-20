@@ -25,3 +25,18 @@ variable "analytics" {
   type    = bool
   default = false
 }
+
+variable "limits" {
+  type = object({
+    memory_mib      = number
+    timeout_seconds = number
+  })
+  nullable = false
+  validation {
+    condition = (
+      var.limits.memory_mib >= 2048 && var.limits.memory_mib <= 8192 &&
+      var.limits.memory_mib % 1024 == 0 && var.limits.timeout_seconds >= 60
+    )
+    error_message = "Use 2–8 GiB in 1 GiB steps for one Fargate vCPU and a timeout of at least 60 seconds."
+  }
+}
