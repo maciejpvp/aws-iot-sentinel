@@ -1,3 +1,7 @@
+import { Popover } from 'radix-ui'
+import { axes } from '../lib/activity'
+import { SlidersHorizontal, GitCompare } from 'lucide-react'
+import { Button } from './ui/button'
 import { Link } from 'react-router'
 import { availableViews, type View } from '../routes'
 import { Combobox } from '../components/ui/Combobox'
@@ -154,12 +158,7 @@ export function Context({ d }: { d: Dashboard }) {
               <button
                 className="jump"
                 onClick={() => {
-                  d.focus(d.phone ? {} : f, undefined, undefined, 'groups', 'Porównanie')
-                  d.update(
-                    { a: 'all', b: 'pin', left: undefined, right: undefined },
-                    d.groups.path('Porównanie', undefined, false),
-                  )
-                  d.setExpanded(true)
+                  d.groups.open(d.groups.pin!)
                 }}
               >
                 {d.groups.pin.name}
@@ -244,44 +243,112 @@ export function Scope({ d }: { d: Dashboard }) {
   return (
     <div className="pagehead">
       <RangePicker d={d} />
-      {!group &&
-        !d.phone &&
-        (
-          [
-            ['region', 'Rejon', landmarks.map(([r]) => [r, r])],
-            ['cohort', 'Populacja', Object.entries(cohorts).map(([id, c]) => [id, c.Name])],
-            ['movement', 'Ruch netto', Object.entries(categories).map(([id, c]) => [id, c.label])],
-          ] as const
-        ).map(
-          ([k, name, options]) =>
-            options.length > 0 && (
-              <Combobox
-                key={k}
-                className="scope"
-                data-active={!!f[k]}
-                aria-label={name}
-                value={f[k] ?? ''}
-                title={f[k] ? label({ [k]: f[k] }) : name}
-                onValueChange={(next) => d.applyFilter({ [k]: next || undefined })}
-                options={[
-                  {
-                    value: '',
-                    label:
-                      k === 'region' ? 'Wszystkie rejony' : k === 'cohort' ? 'Cała populacja' : 'Ruch netto',
-                  },
-                  ...options.map(([value, label]) => ({ value, label })),
-                ]}
-              />
-            ),
-        )}
-      {group && (
-        <span className="subtle">
-          {d.weekly ? 'Pełne tygodnie' : 'Godziny'} · filtry populacji poza raportem
-        </span>
+      {(d.view === 'overview' || d.groups.active) && (
+        <Combobox
+          aria-label="Grupa"
+          className="scope group-chooser"
+          data-active={!!d.groups.active}
+          value={d.groups.active?.id ?? ''}
+          onValueChange={(id) => {
+            const next = d.groups.catalog.find((g) => g.id === id)
+            if (next) d.groups.open(next)
+            else d.focus({}, undefined, undefined, 'overview')
+          }}
+          options={[
+            { value: '', label: 'Cała populacja' },
+            ...d.groups.catalog.map((g) => ({
+              value: g.id,
+              label: g.name,
+              group: g.segment ? axes[workspace.activity!.segments[g.segment].Axis] : 'Urządzenia',
+            })),
+          ]}
+        />
       )}
-      {fields
-        .filter((k) => group || !['region', 'cohort', 'movement'].includes(k))
-        .map((k) => (
+      {d.view === 'overview' && (
+        <button className="jump inline-flex items-center gap-1" onClick={() => d.navigate('groups')}>
+          <Users size={15} />
+          Wszystkie grupy
+        </button>
+      )}
+      {!group && !d.phone && (
+        <Popover.Root>
+          <Popover.Trigger className="scope inline-flex items-center gap-2">
+            <SlidersHorizontal size={14} />
+            Filtry
+          </Popover.Trigger>
+          <Popover.Portal>
+            <Popover.Content
+              className="panel shadow-panel z-40 p-3 grid gap-2 w-60"
+              align="start"
+              sideOffset={6}
+              collisionPadding={8}
+              aria-label="Filtry populacji"
+            >
+              {(
+                [
+                  ['region', 'Rejon', landmarks.map(([r]) => [r, r])],
+                  ['cohort', 'Populacja', Object.entries(cohorts).map(([id, c]) => [id, c.Name])],
+                  ['movement', 'Ruch netto', Object.entries(categories).map(([id, c]) => [id, c.label])],
+                ] as const
+              ).map(
+                ([k, name, options]) =>
+                  options.length > 0 && (
+                    <Combobox
+                      key={k}
+                      className="scope"
+                      data-active={!!f[k]}
+                      aria-label={name}
+                      value={f[k] ?? ''}
+                      title={f[k] ? label({ [k]: f[k] }) : name}
+                      onValueChange={(next) => d.applyFilter({ [k]: next || undefined })}
+                      options={[
+                        {
+                          value: '',
+                          label:
+                            k === 'region'
+                              ? 'Wszystkie rejony'
+                              : k === 'cohort'
+                                ? 'Cała populacja'
+                                : 'Ruch netto',
+                        },
+                        ...options.map(([value, label]) => ({ value, label })),
+                      ]}
+                    />
+                  ),
+              )}
+            </Popover.Content>
+          </Popover.Portal>
+        </Popover.Root>
+      )}
+      {d.groups.active && (
+        <>
+          <button className="jump" onClick={() => d.setTab('Grupy')}>
+            Wszystkie grupy
+          </button>
+          <Button
+            size="sm"
+            disabled={!d.groups.partners(d.groups.active).length}
+            title={
+              d.groups.partners(d.groups.active).length
+                ? 'Porównaj z inną grupą'
+                : 'Brak drugiej grupy w tym wymiarze'
+            }
+            onClick={() => {
+              const active = d.groups.active!
+              d.groups.setIDs([active.id, d.groups.partners(active)[0].id])
+              d.setTab('Porównanie')
+            }}
+          >
+            <GitCompare />
+            Porównaj
+          </Button>
+        </>
+      )}
+      {group && !d.groups.active && (
+        <span className="subtle">{d.weekly ? 'Pełne tygodnie raportowe' : 'Zakres analizy grup'}</span>
+      )}
+      {!group &&
+        fields.map((k) => (
           <button
             className="chip"
             key={k}
@@ -292,7 +359,7 @@ export function Scope({ d }: { d: Dashboard }) {
             <X size={14} />
           </button>
         ))}
-      {fields.length > 0 && (
+      {!group && fields.length > 0 && (
         <button className="jump" onClick={() => d.focus({})}>
           Wyczyść filtry
         </button>

@@ -31,6 +31,9 @@ func TestGroupSQLAndSharedWindow(t *testing.T) {
 		t.Fatal(err)
 	}
 	a, b := results[0], results[1]
+	if a.Regions["Chelsea"] != 67 || b.Regions["Chelsea"] != 32 {
+		t.Fatal("map must count only matching visible observations in range")
+	}
 	if !strings.Contains(b.SQL, "FROM population_groups_v1\nWHERE hour_ms >= 3600000 AND hour_ms < 10800000\n  AND devices >= 10\n  AND (region = 'Chelsea' AND (movement = 'long' OR movement <> 'stationary'))") {
 		t.Fatal(b.SQL)
 	}

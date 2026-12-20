@@ -441,7 +441,7 @@ export function Timeline({ d }: { d: Dashboard }) {
           <div className="compact-key">
             <span>
               <i style={{ background: 'var(--mobility)' }} /> ≥100 m netto ·{' '}
-              {relative ? 'A · % sklasyfikowanych' : d.restricted ? 'osoby' : 'telefony'}
+              {relative ? 'A · % sklasyfikowanych' : d.restricted && !d.deviceGroup ? 'osoby' : 'telefony'}
             </span>
             <span className="truncate">
               {relative ? (
@@ -494,7 +494,7 @@ export function Timeline({ d }: { d: Dashboard }) {
             {relative
               ? 'Odsetek sklasyfikowanych telefonogodzin z ruchem ≥100 m we wspólnych godzinach A i B.'
               : 'Linia ciągła pokazuje liczbę ' +
-                (d.restricted ? 'osób' : 'telefonów') +
+                (d.restricted && !d.deviceGroup ? 'osób' : 'telefonów') +
                 ' z przemieszczeniem ≥100 m w godzinie. Przerywana to średnia z tej godziny z poprzednich 28 dni. Luki oznaczają brak klasyfikacji lub wyniku.'}{' '}
             Strzałki zmieniają chwilę o sekundę, z Shift o godzinę. Home i End przechodzą do granic zakresu.
           </Help>
@@ -525,7 +525,11 @@ export function Timeline({ d }: { d: Dashboard }) {
                 <>
                   <span>
                     <i style={{ background: 'var(--mobility)' }} />{' '}
-                    {relative ? 'A · % sklasyfikowanych' : d.restricted ? 'Osoby' : 'Telefony'}
+                    {relative
+                      ? 'A · % sklasyfikowanych'
+                      : d.restricted && !d.deviceGroup
+                        ? 'Osoby'
+                        : 'Telefony'}
                   </span>
                   {!relative && (
                     <span>

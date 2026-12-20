@@ -125,12 +125,26 @@ func (doc Snapshot) Handler(synthetic bool, src jobs.Source, pin string, raw []b
 			}
 			seen[person.ID] = true
 			var events struct {
-				Visits []v1.Visit `json:"visits"`
+				Visits []v1.Visit             `json:"visits"`
+				Trips  []population.Departure `json:"trips"`
 			}
 			if json.Unmarshal(files[refs[id].Events], &events) != nil {
 				return nil, errors.New("invalid synthetic visits")
 			}
-			residents = append(residents, population.Resident{Person: person, Visits: events.Visits})
+			var profile struct {
+				Home struct {
+					ID     string `json:"place_id"`
+					Status string `json:"status"`
+				} `json:"home"`
+			}
+			if err := json.Unmarshal(files[refs[id].Profile], &profile); err != nil {
+				return nil, err
+			}
+			home := ""
+			if profile.Home.Status == "stable" {
+				home = profile.Home.ID
+			}
+			residents = append(residents, population.Resident{Phone: id, Home: home, Person: person, Visits: events.Visits, Trips: events.Trips})
 		}
 		activity = population.NewActivity(residents, pois, doc.View.Start, doc.View.End, zone)
 		mux.HandleFunc(routes["activity"].Pattern(), func(w http.ResponseWriter, r *http.Request) {
@@ -143,6 +157,16 @@ func (doc Snapshot) Handler(synthetic bool, src jobs.Source, pin string, raw []b
 			if err != nil {
 				http.Error(w, "invalid activity group", 400)
 				return
+			}
+			for i, q := range groups {
+				if !q.Overview {
+					continue
+				}
+				results[i].Overview, err = activity.Overview(r.Context(), doc.View, q, results[i].Cells, from, until, zone)
+				if err != nil {
+					http.Error(w, "invalid overview", 400)
+					return
+				}
 			}
 			respond(w, results)
 		})
@@ -213,6 +237,7 @@ func (doc Snapshot) Handler(synthetic bool, src jobs.Source, pin string, raw []b
 	})
 	mux.HandleFunc(routes["workspace"].Pattern(), func(w http.ResponseWriter, r *http.Request) {
 		result := map[string]any{"devices": devices, "regions": population.Regions, "start": doc.View.Start, "end": doc.View.End, "timezone": m.Timezone, "minimum": population.Minimum, "side": population.Side}
+		result["group_overview"] = true
 		result["dimensions"] = map[string]any{"region": regions, "movement": movements}
 		result["geography"] = files["district.geojson"]
 		if synthetic {

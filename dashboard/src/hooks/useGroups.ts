@@ -1,3 +1,4 @@
+import { topics } from '../lib/groupStats'
 import { slugs } from '../routes'
 import type { Update } from './useRoute'
 import { apiFetch } from '../lib/auth'
@@ -101,7 +102,8 @@ function linkedGroup(value: string | null, id: string, name: string, semantic: b
 function definition(group?: Group) {
   if (group) return JSON.stringify({ root: group.root, segment: group.segment })
 }
-type Result = Report | { SQL: string; Series: Analysis['Series'] }
+type DeviceResult = Pick<Analysis, 'Regions' | 'Series'> & { SQL: string }
+type Result = Report | DeviceResult
 const cache = new Map<string, Result[]>()
 export function useGroups(
   tab: string,
@@ -127,6 +129,34 @@ export function useGroups(
   }
   const [devices, setDevices] = useState(() => readGroups(deviceKey))
   const [activities, setActivities] = useState(() => readGroups(activityKey))
+  function open(group: Group) {
+    update(
+      {
+        region: undefined,
+        cohort: undefined,
+        cell: undefined,
+        movement: undefined,
+        origin: undefined,
+        place: undefined,
+        selected: undefined,
+        inspect: undefined,
+        layer: undefined,
+        area: undefined,
+        device: undefined,
+        part: undefined,
+        metric: undefined,
+        rule: definition(group),
+        a: undefined,
+        b: undefined,
+        left: undefined,
+        right: undefined,
+        chart: undefined,
+        full: undefined,
+        q: undefined,
+      },
+      path('Statystyki', group.id, !!group.segment),
+    )
+  }
   const saved = semantic ? activities : devices
   const setSaved = semantic ? setActivities : setDevices
   const storageKey = semantic ? activityKey : deviceKey
@@ -134,7 +164,9 @@ export function useGroups(
   const [deviceDraft, setDeviceDraft] = useState<Group>(deviceBlank)
   const [activityDraft, setActivityDraft] = useState<Group>(activityBlank)
   const edited = semantic ? activityDraft : deviceDraft
-  const shared = params.groupId && linkedGroup(query.get('rule'), params.groupId, '', semantic)
+  const shared =
+    params.groupId &&
+    linkedGroup(query.get('rule'), params.groupId, tab === 'Statystyki' ? 'Udostępniona grupa' : '', semantic)
   const local = saved.find((g) => g.id === params.groupId)
   const draft = edited.id === (params.groupId ?? '') ? edited : (local ?? (shared || blank))
   const setDraft = semantic ? setActivityDraft : setDeviceDraft
@@ -172,9 +204,21 @@ export function useGroups(
   const candidates = a ? partners(a) : []
   const b = candidates.find((g) => g.id === ids[1]) ?? candidates[0]
   const pair = tab === 'Porównanie' && a && b ? [a, b] : undefined
-  const groups = pair ?? (tab === 'Kreator grup' ? [draft] : [])
+  const active =
+    tab === 'Statystyki' ? (local ?? (params.groupId === 'pin' ? pin : shared || undefined)) : undefined
+  const catalog = [...activities, ...devices]
+  if (active && !catalog.some((g) => g.id === active.id)) catalog.push(active)
+  if (active && !choices.some((g) => g.id === active.id)) choices.push(active)
+  const groups = pair ?? (active ? [active] : tab === 'Kreator grup' ? [draft] : [])
+  const topic = Object.keys(topics).find((k) => k === query.get('metric')) ?? 'all'
+  const weekly =
+    semantic &&
+    (tab === 'Kreator grup' ||
+      (!!active && query.get('part') === 'activity') ||
+      (!!pair && Object.hasOwn(metrics, query.get('metric') ?? '')))
+  const overview = semantic && !weekly && !!workspace.group_overview
   const unfiltered = groups.every((g) => allVisits(g.root))
-  const metric = selectedMetric
+  const metric = weekly ? selectedMetric : 'frequency'
   const blocked = semantic && !unfiltered && (metric === 'morning' || metric === 'parks')
   const invalid = !groups.every(valid)
   const body =
@@ -184,6 +228,7 @@ export function useGroups(
             segment
               ? {
                   segment,
+                  overview: overview || undefined,
                   root: metric === 'parks' ? { field: 'category', op: '=', value: 'Park' } : root,
                   morning: metric === 'morning',
                 }
@@ -197,7 +242,7 @@ export function useGroups(
     if (next === semantic) return
     update(
       { a: undefined, b: undefined, left: undefined, right: undefined },
-      path(tab || 'Grupy', undefined, next),
+      path(tab === 'Kreator grup' ? tab : 'Grupy', undefined, next),
     )
   }
   const key = endpoint + body
@@ -258,6 +303,11 @@ export function useGroups(
   }
   return {
     path,
+    active,
+    catalog,
+    open,
+    weekly,
+    topic,
     definition,
     blocked,
     unfiltered,
@@ -284,9 +334,7 @@ export function useGroups(
     b,
     ids,
     setIDs,
-    results: semantic
-      ? undefined
-      : (current?.results as { SQL: string; Series: Analysis['Series'] }[] | undefined),
+    results: semantic ? undefined : (current?.results as DeviceResult[] | undefined),
     canSave: !!next && !!current?.results,
     nameError: !next,
     error: !!current && !current.results,

@@ -38,6 +38,7 @@ export const slugs: Record<string, string> = {
   'Grupy wieku': 'ages',
   'Prognoza ruchu': 'movement',
   Grupy: 'list',
+  Statystyki: 'stats',
   'Kreator grup': 'builder',
   Porównanie: 'compare',
   Telefon: 'phone',

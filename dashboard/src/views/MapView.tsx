@@ -407,6 +407,8 @@ function spatialTime(d: Dashboard) {
   return d.restricted ? date(hours[d.lo]) + ' – ' + date(hours[d.hi]) : date(d.now) + ' · ' + period(d.slot)
 }
 function spatialHelp(d: Dashboard) {
+  if (d.deviceGroup)
+    return 'Telefonogodziny w wybranym okresie. Obserwacje z połączonych rejonów nie mają wspólnej lokalizacji i są pomijane na mapie.'
   if (d.restricted)
     return 'Jedna osoba jest liczona raz w rejonie w całym okresie. Może wystąpić w kilku rejonach. Nie sumuj wierszy. Brak danych i wynik ukryty wyglądają tak samo.'
   if (d.layer === 'clusters')
@@ -434,7 +436,7 @@ export function Ranking({ d }: Props) {
       <h2 className="between">
         {name} · {d.rows.length}
         <span className="ml-auto subtle text-xs flex items-center">
-          {d.restricted ? 'Osoby' : 'Telefony'} <ArrowDown size={13} />
+          {d.deviceGroup ? 'Telefonogodz.' : d.restricted ? 'Osoby' : 'Telefony'} <ArrowDown size={13} />
         </span>
         <Help name="ranking">{spatialHelp(d)} Kolejność malejąca.</Help>
       </h2>
@@ -599,27 +601,32 @@ export function MapView({ d }: Props) {
         <Canvas d={d} />
       </div>
     )
-  const full = d.view === 'map'
+  const group = d.view === 'groups'
+  const full = d.view === 'map' || (group && d.query.has('full'))
   const gps = d.layer === 'gps' && !d.phone
   return (
     <section className={'spatial' + (full ? ' full' : '') + (gps ? ' single' : '')}>
       <div className="map-side">
         <div className="map-tools">
-          <div className="segments" role="group" aria-label="Warstwy mapy">
-            {(Object.keys(layers) as Layer[]).map(
-              (k) =>
-                (k === 'gps' ? !!manifest && !d.phone : k !== 'cells' || !manifest) && (
-                  <button
-                    key={k}
-                    disabled={d.restricted && k !== 'regions'}
-                    aria-pressed={d.layer === k}
-                    onClick={() => d.changeLayer(k)}
-                  >
-                    {layers[k]}
-                  </button>
-                ),
-            )}
-          </div>
+          {group ? (
+            <b>Rejony · {d.groups.active?.name}</b>
+          ) : (
+            <div className="segments" role="group" aria-label="Warstwy mapy">
+              {(Object.keys(layers) as Layer[]).map(
+                (k) =>
+                  (k === 'gps' ? !!manifest && !d.phone : k !== 'cells' || !manifest) && (
+                    <button
+                      key={k}
+                      disabled={d.restricted && k !== 'regions'}
+                      aria-pressed={d.layer === k}
+                      onClick={() => d.changeLayer(k)}
+                    >
+                      {layers[k]}
+                    </button>
+                  ),
+              )}
+            </div>
+          )}
           {gps && (
             <Dialog
               onOpenChange={(open) => {
@@ -669,7 +676,7 @@ export function MapView({ d }: Props) {
             <button
               className="jump ml-auto"
               aria-label={full ? 'Wróć do przeglądu' : 'Powiększ mapę'}
-              onClick={() => d.navigate(full ? 'overview' : 'map')}
+              onClick={() => (group ? d.update({ full: !full }) : d.navigate(full ? 'overview' : 'map'))}
             >
               {full ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
               <span>{full ? 'Przegląd' : 'Powiększ'}</span>
@@ -682,17 +689,21 @@ export function MapView({ d }: Props) {
           {!d.restricted && d.flows && <span>Do 4 przepływów · jaśniej przy celu</span>}
           {!d.restricted && d.poi && <span>□ Miejsca OSM · do 8</span>}
           <span>
-            {d.restricted
-              ? 'Unikalne osoby w rejonie · cały wybrany okres'
-              : gps
-                ? 'GPS · ' + time(d.now, true) + ' · kolor wg netto w godzinie'
-                : d.layer === 'clusters'
-                  ? 'Telefony · sąsiadujące pola 250 × 250 m'
-                  : d.layer === 'cells'
-                    ? 'Telefony · dominująca klasa netto'
-                    : 'Telefony · ostatni pomiar w godzinie'}
+            {d.deviceGroup
+              ? 'Telefonogodziny w rejonie · cały okres'
+              : d.restricted
+                ? 'Unikalne osoby w rejonie · cały wybrany okres'
+                : gps
+                  ? 'GPS · ' + time(d.now, true) + ' · kolor wg netto w godzinie'
+                  : d.layer === 'clusters'
+                    ? 'Telefony · sąsiadujące pola 250 × 250 m'
+                    : d.layer === 'cells'
+                      ? 'Telefony · dominująca klasa netto'
+                      : 'Telefony · ostatni pomiar w godzinie'}
           </span>
-          {d.restricted ? (
+          {d.deviceGroup ? (
+            'Bez połączonych rejonów'
+          ) : d.restricted ? (
             'Osoba może wystąpić w kilku rejonach.'
           ) : gps ? (
             '● Pomiar   ■ Ostatnia pozycja   ○ Interpolacja'
@@ -730,7 +741,7 @@ export function SpatialDetail({ d }: Props) {
       <p className="subtle">{spatialTime(d)} · Nowy Jork</p>
       <p>
         <strong className="text-2xl">{number(count)}</strong>{' '}
-        {d.restricted ? 'unikalnych osób w okresie' : 'tel. w godzinie'}
+        {d.deviceGroup ? 'telefonogodzin' : d.restricted ? 'unikalnych osób w okresie' : 'tel. w godzinie'}
       </p>
       {cluster && (
         <p>
@@ -755,13 +766,22 @@ export function SpatialDetail({ d }: Props) {
       {cluster && cluster.Cells.length > 256 ? (
         <p>Filtr obsługuje maksymalnie 256 pól.</p>
       ) : (
-        !d.phone && (
+        !d.phone &&
+        d.view !== 'groups' && (
           <button className="action" onClick={() => d.focus(next, cluster)}>
             Filtruj do {cluster ? 'wybranych pól' : name}
           </button>
         )
       )}
-      {!cluster && d.view !== 'places' && (
+      {d.groups.active && d.groups.semantic && (
+        <button
+          className="action"
+          onClick={() => d.update({ part: 'stops', district: name, selected: undefined, full: undefined })}
+        >
+          Postoje w rejonie
+        </button>
+      )}
+      {!cluster && d.view !== 'groups' && d.view !== 'places' && (
         <button className="action" onClick={() => d.navigate('places')}>
           Otwórz lokalizację
         </button>

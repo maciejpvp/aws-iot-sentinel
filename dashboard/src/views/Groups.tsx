@@ -1,16 +1,29 @@
+import { Popover } from 'radix-ui'
 import { Combobox } from '../components/ui/Combobox'
 import { Sections } from '../components/Sections'
 import { Help } from '../components/Help'
-import { ActivitySummary, Measure, Questions } from './PopulationActivity'
-import { axes, segmentName } from '../lib/activity'
+import { ActivitySummary, Measure } from './PopulationActivity'
+import { axes, metrics, allVisits, segmentName } from '../lib/activity'
 import { useState } from 'react'
-import { Plus, Trash2, GitCompare, SlidersHorizontal, Copy, ArrowLeftRight } from 'lucide-react'
-import { groupTabs, type Dashboard } from '../hooks/useDashboard'
+import {
+  Plus,
+  Trash2,
+  Ellipsis,
+  ChevronRight,
+  ArrowLeft,
+  SlidersHorizontal,
+  Copy,
+  ArrowLeftRight,
+} from 'lucide-react'
+import type { Dashboard } from '../hooks/useDashboard'
 import { schema, regions } from '../hooks/useGroups'
 import { activityFields, fields, operators, type Rule, type Block, type Group } from '../lib/groups'
 import { workspace, categories, number, pct, time, type Analysis } from '../lib/release'
 import { compareHours } from '../lib/windows'
-import { Card } from './ActivityView'
+import { GroupStats } from './GroupStats'
+import { MapView } from './MapView'
+import { topics, activityShare } from '../lib/groupStats'
+import { Card, Forecast } from './ActivityView'
 import { Weekly } from './Explore'
 import { Button } from '../components/ui/button'
 import { Input } from '../components/ui/input'
@@ -407,8 +420,7 @@ function Comparison({ d }: Props) {
     return <p>Dodaj dwie grupy o tym samym wymiarze populacji.</p>
   return (
     <>
-      <div className="card flex items-end gap-2 flex-wrap">
-        {d.groups.semantic && <Measure d={d} />}
+      <div className="card comparison-picker flex items-end gap-2 flex-wrap">
         {[a, b].map((group, i) => (
           <label className="flex-1 min-w-44" key={i}>
             <b style={{ color: colors[i] }}>Grupa {i ? 'B' : 'A'}</b>
@@ -440,20 +452,39 @@ function Comparison({ d }: Props) {
         >
           <ArrowLeftRight />
         </Button>
+        {d.groups.semantic && (
+          <label className="flex-1 min-w-48">
+            <b>Co porównać?</b>
+            <Combobox
+              className="field"
+              aria-label="Co porównać?"
+              value={d.groups.weekly ? d.groups.metric : d.groups.topic}
+              onValueChange={(metric) => d.update({ metric, chart: undefined })}
+              options={[
+                ...Object.entries(topics).map(([value, label]) => ({ value, label, group: 'Analiza grup' })),
+                ...Object.entries(metrics).map(([value, [label]]) => ({
+                  value,
+                  label,
+                  group: 'Pełne tygodnie · OSM',
+                  disabled: !d.groups.unfiltered && ['parks', 'morning'].includes(value),
+                })),
+              ]}
+            />
+          </label>
+        )}
       </div>
-      {d.groups.semantic && b && (
-        <p className="subtle">
-          {axes[schema!.segments[a.segment!].Axis]} · A · {describe(a.root)}　 B · {describe(b.root)}.{' '}
-          {d.groups.metric === 'parks'
-            ? 'Miara obejmuje tylko okolice parków.'
-            : 'Druga lista podpowiada zgodne grupy.'}
-        </p>
-      )}
       {!b ? (
         <p>Wybierz inną grupę A.</p>
       ) : d.groups.semantic ? (
         d.groups.reports ? (
-          <ActivitySummary d={d} />
+          d.groups.weekly ? (
+            <WeeklyReport d={d} />
+          ) : (
+            <>
+              <GroupStats d={d} topic={d.groups.topic} />
+              {d.groups.topic === 'all' && <WeeklyReport d={d} />}
+            </>
+          )
         ) : (
           <LoadState d={d} />
         )
@@ -465,11 +496,131 @@ function Comparison({ d }: Props) {
     </>
   )
 }
+function WeeklyReport({ d }: Props) {
+  return (
+    <>
+      <p className="subtle">
+        Pełne tygodnie · zakończone wizyty do 6 godz. w promieniu 80 m od punktu OSM. Bliskość nie potwierdza
+        wejścia.
+      </p>
+      <ActivitySummary d={d} />
+    </>
+  )
+}
+function Stats({ d }: Props) {
+  const g = d.groups
+  const active = g.active!
+  const report = g.reports?.[0]
+  const data = report?.Overview ?? g.results?.[0]
+  const sections: Record<string, string> = g.semantic
+    ? {
+        map: 'Mapa i ranking',
+        weekly: 'Rytm tygodnia',
+        motion: 'Przemieszczenia',
+        stops: 'Miejsca',
+        home: 'Dom',
+        trips: 'Przejazdy',
+        forecast: 'Prognoza',
+        activity: 'Wizyty OSM',
+      }
+    : { map: 'Mapa i ranking', weekly: 'Rytm tygodnia' }
+  const part = d.query.get('part') ?? 'map'
+  const available = d.series.filter((s) => s.Total > 0)
+  const share = activityShare(d.series)
+  const size = report?.Overview?.Routines?.Size
+  const sum = available.reduce((total, row) => total + row.Total, 0)
+  const full = d.query.has('full') && part === 'map'
+  return (
+    <>
+      {!full && (
+        <Sections
+          label="Statystyki grupy"
+          items={Object.values(sections)}
+          value={sections[part] ?? sections.map}
+          change={(item) =>
+            d.update({
+              part: Object.keys(sections).find((key) => sections[key] === item),
+              metric: undefined,
+              selected: undefined,
+              full: undefined,
+            })
+          }
+        />
+      )}
+      {g.semantic && !allVisits(active.root) && (
+        <p className="subtle">
+          {describe(active.root)} · osoby z pasującą wizytą w pełnym tygodniu raportowym.
+        </p>
+      )}
+      {g.weekly ? (
+        <>
+          <Measure d={d} />
+          {report ? <WeeklyReport d={d} /> : <LoadState d={d} />}
+        </>
+      ) : !data ? (
+        report ? (
+          <>
+            <p className="subtle">
+              {workspace.group_overview
+                ? 'Brak widocznych osób spełniających warunki. Zmień zakres lub reguły.'
+                : 'Pełne statystyki i mapa wymagają aktualnego API. Dostępny jest raport tygodniowy.'}
+            </p>
+            <WeeklyReport d={d} />
+          </>
+        ) : (
+          <LoadState d={d} />
+        )
+      ) : !g.semantic && !data.Regions && part === 'map' ? (
+        <p role="status">
+          Mapa urządzeń wymaga aktualnego API. Wybierz zakładkę Rytm tygodnia, aby zobaczyć wykres.
+        </p>
+      ) : part === 'weekly' ? (
+        <Weekly
+          title={active.name}
+          restricted={g.semantic}
+          series={d.series}
+          lo={d.lo}
+          slot={d.slot}
+          seek={d.seek}
+        />
+      ) : g.semantic && part === 'forecast' ? (
+        <Forecast d={d} />
+      ) : g.semantic && ['stops', 'home', 'trips', 'motion'].includes(part) ? (
+        <GroupStats d={d} topic={part === 'stops' ? 'places' : part} />
+      ) : (
+        <>
+          {!full && (
+            <div className="trip-stats group-kpis">
+              {[
+                [
+                  g.semantic ? 'Osoby w grupie' : 'Telefonogodziny',
+                  number(size ?? (available.length ? sum : null)),
+                ],
+                ['Widoczne rejony', number(d.rows.length || null)],
+                ['Ruch netto ≥ 100 m', share == null ? '—' : number(share, 1) + '%'],
+                ['Dostępne godziny', available.length + ' / ' + d.series.length],
+              ].map(([label, value]) => (
+                <div key={label}>
+                  <span className="subtle">{label}</span>
+                  <strong>{value}</strong>
+                </div>
+              ))}
+              <Help name="statystyki grupy">
+                Ruch to udział przemieszczeń w sklasyfikowanych godzinach obserwacji. Pomijamy brakujące i
+                ukryte wyniki. Minimalna liczebność to {workspace.minimum}.
+              </Help>
+            </div>
+          )}
+          <MapView d={d} />
+        </>
+      )}
+    </>
+  )
+}
 export function Groups({ d }: Props) {
   const g = d.groups
   const [remove, setRemove] = useState('')
-  if (!workspace.dimensions)
-    return <p role="alert">Uruchom aktualną wersję API, aby korzystać z kreatora grup.</p>
+  const [search, find] = useState('')
   const blank = g.blank
   function edit(root: Block, name = '', id = '', segment = blank.segment) {
     const group = { root, name, id, segment }
@@ -477,160 +628,172 @@ export function Groups({ d }: Props) {
     d.update({ rule: id ? g.definition(group) : undefined })
     d.setTab('Kreator grup', id)
   }
-  function compare(group: Group) {
-    g.setIDs([group.id, g.partners(group)[0].id])
-    d.setTab('Porównanie')
-    d.setExpanded(!g.semantic)
+  const mode = schema && Object.keys(schema.segments).length > 0 && (
+    <div className="segments" aria-label="Zbiór">
+      <button aria-pressed={g.semantic} onClick={() => g.switchMode(true)}>
+        Populacja
+      </button>
+      <button aria-pressed={!g.semantic} onClick={() => g.switchMode(false)}>
+        Urządzenia
+      </button>
+    </div>
+  )
+  if (d.tab === 'Statystyki' && g.active) return <Stats d={d} />
+  if (d.tab !== 'Grupy')
+    return (
+      <>
+        <div className="between flex-wrap">
+          <button
+            className="jump flex items-center gap-1"
+            onClick={() => (d.tab === 'Porównanie' && g.a ? g.open(g.a) : d.setTab('Grupy'))}
+          >
+            <ArrowLeft size={15} />
+            {d.tab === 'Porównanie' && g.a ? 'Statystyki · ' + g.a.name : 'Wszystkie grupy'}
+          </button>
+          {d.tab === 'Kreator grup' && mode}
+        </div>
+        {d.tab === 'Kreator grup' ? (
+          <Builder d={d} />
+        ) : d.tab === 'Porównanie' ? (
+          <Comparison d={d} />
+        ) : (
+          <p role="status">Ta grupa nie jest dostępna w tym wydaniu.</p>
+        )}
+      </>
+    )
+  const sections = new Map<string, Group[]>()
+  const term = search.trim().toLowerCase()
+  for (const item of g.saved) {
+    const segment = item.segment && schema?.segments[item.segment]
+    const key = segment ? axes[segment.Axis] : 'Obserwacje telefonów'
+    if (![key, item.name, describe(item.root)].join(' ').toLowerCase().includes(term)) continue
+    if (!sections.has(key)) sections.set(key, [])
+    sections.get(key)!.push(item)
   }
   return (
     <>
-      <div className="between flex-wrap gap-2">
-        <Sections
-          label="Zadanie"
-          items={groupTabs}
-          value={d.tab}
-          change={(tab) => {
-            d.setTab(tab)
-            if (tab === 'Porównanie') {
-              if (g.a && g.b) g.setIDs([g.a.id, g.b.id])
-              d.setExpanded(!g.semantic)
-            }
-          }}
+      <div className="group-toolbar">
+        {mode}
+        <Input
+          aria-label="Szukaj grupy"
+          placeholder="Szukaj grupy…"
+          value={search}
+          onChange={(e) => find(e.target.value)}
         />
-        {schema && Object.keys(schema.segments).length > 0 && (
-          <div className="segments -order-1" aria-label="Zbiór">
-            <button aria-pressed={g.semantic} onClick={() => g.switchMode(true)}>
-              Populacja
-            </button>
-            <button aria-pressed={!g.semantic} onClick={() => g.switchMode(false)}>
-              Urządzenia
-            </button>
-          </div>
+        {!g.semantic && g.context && (
+          <Button variant="outline" onClick={() => edit(g.context!)}>
+            Z bieżących filtrów
+          </Button>
         )}
+        <Button size="sm" onClick={() => edit(blank.root)}>
+          <Plus />
+          Nowa grupa
+        </Button>
       </div>
-      {g.semantic && <Questions d={d} />}
       {g.failed && <p role="alert">Zapis lokalny niedostępny. Zmiany pozostaną do odświeżenia.</p>}
-      {g.semantic ? (
-        <p className="subtle">
-          Symulacja · min. {workspace.minimum} osób. Wizyta oznacza zakończony postój do 6 godz. w promieniu
-          80 m od punktu OSM. Bliskość nie potwierdza wejścia ani celu wizyty.
-        </p>
-      ) : (
-        <p className="subtle">
-          Tylko agregaty · min. {workspace.minimum} telefonów na rejon i klasę w godzinie. Grupy korzystają z
-          zakresu czasu, bez dodatkowych filtrów panelu.
-        </p>
-      )}
-      {d.tab === 'Kreator grup' ? (
-        <Builder d={d} />
-      ) : d.tab === 'Porównanie' ? (
-        <Comparison d={d} />
-      ) : (
-        <>
-          <div className="between flex-wrap gap-2">
-            <h2>Grupy w tej przeglądarce · {g.saved.length}</h2>
-            <div className="flex gap-2 flex-wrap">
-              {!g.semantic && g.context && (
-                <Button variant="outline" onClick={() => edit(g.context!)}>
-                  Z bieżących filtrów
-                </Button>
-              )}
-              <Button onClick={() => edit(blank.root)}>
-                <Plus />
-                Nowa grupa
-              </Button>
+      {!sections.size && <p className="subtle">Brak grup spełniających kryteria.</p>}
+      {[...sections]
+        .sort(([a], [b]) => Object.values(axes).indexOf(a) - Object.values(axes).indexOf(b))
+        .map(([key, items]) => (
+          <section key={key} className="group-category">
+            <h2>
+              {key}
+              <span>{items.length}</span>
+            </h2>
+            <div className="group-list">
+              {items.map((item) => {
+                const s = item.segment && schema?.segments[item.segment]
+                return (
+                  <article className="card" key={item.id}>
+                    <button
+                      className="open-group"
+                      aria-label={'Statystyki · ' + item.name}
+                      onClick={() => g.open(item)}
+                    >
+                      <strong>{item.name}</strong>
+                      <span className="subtle">
+                        {s
+                          ? number(s.Size) +
+                            ' osób' +
+                            (allVisits(item.root) ? '' : ' w segmencie · ' + describe(item.root))
+                          : describe(item.root)}
+                      </span>
+                      <ChevronRight size={17} />
+                    </button>
+                    <Popover.Root onOpenChange={() => setRemove('')}>
+                      <Popover.Trigger className="group-more" aria-label={'Opcje · ' + item.name}>
+                        <Ellipsis size={17} />
+                      </Popover.Trigger>
+                      <Popover.Portal>
+                        <Popover.Content
+                          className="panel shadow-panel group-management"
+                          align="end"
+                          sideOffset={4}
+                          collisionPadding={8}
+                          aria-label={'Opcje · ' + item.name}
+                        >
+                          {remove === item.id ? (
+                            <>
+                              <Button
+                                variant="destructive"
+                                size="sm"
+                                onClick={() => {
+                                  g.persist(g.saved.filter((c) => c !== item))
+                                  setRemove('')
+                                }}
+                              >
+                                Usuń grupę
+                              </Button>
+                              <Button size="sm" variant="ghost" onClick={() => setRemove('')}>
+                                Anuluj
+                              </Button>
+                            </>
+                          ) : (
+                            <>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => edit(item.root, item.name, item.id, item.segment)}
+                              >
+                                Edytuj
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                onClick={() =>
+                                  edit(item.root, item.name.slice(0, 51) + ' · kopia', '', item.segment)
+                                }
+                              >
+                                <Copy />
+                                Kopiuj
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                aria-label={'Usuń ' + item.name}
+                                onClick={() => setRemove(item.id)}
+                              >
+                                <Trash2 /> Usuń
+                              </Button>
+                            </>
+                          )}
+                        </Popover.Content>
+                      </Popover.Portal>
+                    </Popover.Root>
+                  </article>
+                )
+              })}
             </div>
-          </div>
-          <div className="group-list">
-            {g.saved.map((group) => (
-              <Card
-                help={
-                  g.semantic
-                    ? 'Definicja grupy populacji. Liczebność dotyczy rejestru wydania. Wyniki obejmują pełne tygodnie w zakresie.'
-                    : 'Warunki grupy telefonów stosujemy do widocznych klas w każdej godzinie wybranego okresu.'
-                }
-                key={group.id}
-                title={group.name}
-                action={
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label={'Usuń ' + group.name}
-                    onClick={() => setRemove(group.id)}
-                  >
-                    <Trash2 />
-                  </Button>
-                }
-              >
-                <p className="subtle mb-4">
-                  {group.segment && (
-                    <>
-                      {axes[schema!.segments[group.segment].Axis]} ·{' '}
-                      {segmentName(schema!.segments[group.segment])} · {schema!.segments[group.segment].Size}{' '}
-                      osób
-                      <br />
-                    </>
-                  )}
-                  {describe(group.root)}
-                </p>
-                {remove === group.id ? (
-                  <div className="flex flex-wrap gap-2">
-                    <Button
-                      variant="destructive"
-                      size="sm"
-                      onClick={() => {
-                        g.persist(g.saved.filter((c) => c !== group))
-                        setRemove('')
-                      }}
-                    >
-                      Usuń grupę
-                    </Button>
-                    <Button size="sm" variant="outline" onClick={() => setRemove('')}>
-                      Anuluj
-                    </Button>
-                  </div>
-                ) : (
-                  <div className="flex gap-1 flex-wrap">
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onClick={() => edit(group.root, group.name, group.id, group.segment)}
-                    >
-                      Edytuj
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() =>
-                        edit(group.root, group.name.slice(0, 51) + ' · kopia', '', group.segment)
-                      }
-                    >
-                      <Copy />
-                      Kopiuj
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      disabled={!g.partners(group).length}
-                      onClick={() => compare(group)}
-                    >
-                      <GitCompare />
-                      Porównaj
-                    </Button>
-                  </div>
-                )}
-              </Card>
-            ))}
-          </div>
-        </>
-      )}
+          </section>
+        ))}
     </>
   )
 }
 
 export function GroupInspector({ d }: Props) {
   const results = d.groups.reports ?? d.groups.results
-  const selected = d.groups.pair ?? (d.tab === 'Kreator grup' ? [d.groups.draft] : [])
+  const selected =
+    d.groups.pair ?? (d.groups.active ? [d.groups.active] : d.tab === 'Kreator grup' ? [d.groups.draft] : [])
   return (
     <section className="section">
       <h3 className="between">
@@ -640,7 +803,7 @@ export function GroupInspector({ d }: Props) {
           widocznych klas.
         </Help>
       </h3>
-      {!selected.length && <p>Wybierz Edytuj lub Porównaj, aby zbadać grupę w bieżącym okresie.</p>}
+      {!selected.length && <p>Wybierz grupę, aby otworzyć jej statystyki.</p>}
       {selected.map((g, i) => (
         <div key={i} className="space-y-2 break-words">
           <h2 style={{ color: colors[i] }}>

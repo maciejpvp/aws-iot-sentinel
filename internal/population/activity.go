@@ -13,8 +13,10 @@ import (
 
 // One synthetic owner contributes through one stable observation stream.
 type Resident struct {
-	Person v1.Person
-	Visits []v1.Visit
+	Phone, Home string
+	Trips       []Departure
+	Person      v1.Person
+	Visits      []v1.Visit
 }
 type Segment struct {
 	Axis, Value string
@@ -22,6 +24,7 @@ type Segment struct {
 	Available   map[string]bool
 }
 type ActivityCell struct {
+	owners                                   []int
 	Start, End                               int64
 	Category, DayType, Period, Area, Weekday string
 	Visits                                   int
@@ -29,10 +32,12 @@ type ActivityCell struct {
 	MorningCount, MorningMinutes             int
 }
 type Activity struct {
-	Segments map[string]Segment
-	Weeks    [][2]int64
-	cells    map[string][]ActivityCell
-	mornings map[string][]ActivityCell
+	residents []Resident
+	members   map[string][]int
+	Segments  map[string]Segment
+	Weeks     [][2]int64
+	cells     map[string][]ActivityCell
+	mornings  map[string][]ActivityCell
 }
 type stop struct {
 	owner                      int
@@ -125,6 +130,7 @@ func splitActivity(week [2]int64, category string, stops []stop) []ActivityCell 
 					cell := ActivityCell{Start: week[0], End: week[1], Category: category, DayType: day, Period: period, Area: area, Weekday: weekday, Visits: len(part)}
 					for _, s := range part {
 						cell.Minutes += s.minutes
+						cell.owners = append(cell.owners, s.owner)
 					}
 					cells = append(cells, cell)
 				}
@@ -135,7 +141,7 @@ func splitActivity(week [2]int64, category string, stops []stop) []ActivityCell 
 }
 
 func NewActivity(residents []Resident, pois []POI, start, end int64, zone *time.Location) Activity {
-	a := Activity{Segments: map[string]Segment{}, cells: map[string][]ActivityCell{}, mornings: map[string][]ActivityCell{}}
+	a := Activity{residents: residents, members: map[string][]int{}, Segments: map[string]Segment{}, cells: map[string][]ActivityCell{}, mornings: map[string][]ActivityCell{}}
 	// Align backwards to the last complete local day. A DST week need not be 168 hours.
 	endTime := time.UnixMilli(end).In(zone)
 	bound := time.Date(endTime.Year(), endTime.Month(), endTime.Day(), 0, 0, 0, 0, zone)
@@ -231,6 +237,7 @@ func NewActivity(residents []Resident, pois []POI, start, end int64, zone *time.
 				continue
 			}
 			id := axis + "/" + name
+			a.members[id] = ids
 			a.Segments[id] = Segment{axis, name, len(ids), map[string]bool{"Wszystkie": true}}
 			buckets := map[bucket][]stop{}
 			for _, i := range ids {
@@ -297,20 +304,23 @@ func NewActivity(residents []Resident, pois []POI, start, end int64, zone *time.
 		}
 		if len(a.cells[id]) == 0 && len(a.mornings[id]) == 0 {
 			delete(a.Segments, id)
+			delete(a.members, id)
 		}
 	}
 	return a
 }
 
 type ActivityQuery struct {
-	Segment string    `json:"segment"`
-	Morning bool      `json:"morning,omitempty"`
-	Root    Condition `json:"root"`
+	Overview bool      `json:"overview,omitempty"`
+	Segment  string    `json:"segment"`
+	Morning  bool      `json:"morning,omitempty"`
+	Root     Condition `json:"root"`
 }
 type ActivityResult struct {
-	SQL   string
-	Size  int
-	Cells []ActivityCell
+	Overview *Analysis `json:",omitempty"`
+	SQL      string
+	Size     int
+	Cells    []ActivityCell
 }
 
 func activityRule(c Condition) (string, predicate[ActivityCell], error) {
@@ -356,7 +366,7 @@ func (a Activity) Evaluate(ctx context.Context, from, until int64, queries []Act
 	tests := make([]predicate[ActivityCell], len(queries))
 	for i, q := range queries {
 		s, ok := a.Segments[q.Segment]
-		if !ok || s.Size < Minimum || s.Axis != a.Segments[queries[0].Segment].Axis || q.Morning != queries[0].Morning {
+		if !ok || s.Size < Minimum || s.Axis != a.Segments[queries[0].Segment].Axis || q.Morning != queries[0].Morning || q.Morning && q.Overview {
 			return nil, invalidGroup
 		}
 		budget := 64

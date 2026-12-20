@@ -118,6 +118,24 @@ func TestSimulationHistory(t *testing.T) {
 			}
 		}
 	}
+	body := `[{"segment":"age/18–44","overview":true,"root":{"field":"category","op":"=","value":"Wszystkie"}},{"segment":"age/45+","overview":true,"root":{"field":"category","op":"=","value":"Wszystkie"}}]`
+	res := httptest.NewRecorder()
+	api.ServeHTTP(res, httptest.NewRequest("POST", fmt.Sprintf("/api/v1/groups/activity?from=%d&until=%d", w.Start, w.End), strings.NewReader(body)))
+	var reports []population.ActivityResult
+	if res.Code != 200 || json.Unmarshal(res.Body.Bytes(), &reports) != nil || len(reports) != 2 || strings.Contains(res.Body.String(), "phone_id") {
+		t.Fatal("missing or unsafe group overview")
+	}
+	for _, report := range reports {
+		a := report.Overview
+		if a == nil || a.Routines == nil || a.Routines.Size != report.Size || a.Routines.Exit == nil || a.Routines.Areas["Central Park"].People < population.Minimum || len(a.Regions) == 0 || len(a.Series) != 90*24-1 {
+			t.Fatal("incomplete group summary")
+		}
+		for _, d := range a.Distribution {
+			if len(d.Movement)+len(d.Cells)+len(d.Clusters) > 0 {
+				t.Fatal("individual data leaked in group overview")
+			}
+		}
+	}
 	var a population.Analysis
 	get(fmt.Sprintf("population?from=%d&until=%d", w.End-168*population.Hour, w.End), &a)
 	if len(a.Series) != 90*24-1 || a.Cases != 168 || a.MAE == nil || a.Correlation == nil || len(a.Routes) == 0 || len(a.Visits) == 0 {

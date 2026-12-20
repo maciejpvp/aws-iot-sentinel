@@ -25,6 +25,7 @@ export type Cluster = {
 }
 type Flow = { From: string; To: string; Movement: string; Count: number }
 export type Analysis = {
+  Routines?: import('./groupStats').Routines
   Related: Record<string, number>
   Regions: Record<string, number>
   Visits: Record<string, number>
@@ -80,8 +81,9 @@ export function analyze(f: Filter, range?: [number, number], signal?: AbortSigna
   return get<Analysis>('population?' + q, signal)
 }
 export const workspace = await get<{
+  group_overview?: boolean
   activity?: import('./groups').ActivitySchema
-  dimensions: { region: Record<string,boolean>; movement: Record<string,boolean> }
+  dimensions: { region: Record<string, boolean>; movement: Record<string, boolean> }
   companions?: Record<string, string>
   places?: Record<string, { ID: string; Name: string; Kind: string; Lon: number; Lat: number }>
   cohorts?: Record<string, { Name: string; MinAge: number; MaxAge: number }>
@@ -107,9 +109,14 @@ export const geography = workspace.geography ?? { features: [] }
 export const manifest = workspace.manifest
 export const day = manifest?.days.at(-1)
 export const phones: Device[] = Object.values(workspace.devices).map((p) => ({ id: p.ID, owner: p.Owner }))
-export async function inspect(device: Device, [lo, hi]: [number, number], signal?: AbortSignal): Promise<Phone> {
+export async function inspect(
+  device: Device,
+  [lo, hi]: [number, number],
+  signal?: AbortSignal,
+): Promise<Phone> {
   const result = await get<Pick<Phone, 'profile' | 'events' | 'points' | 'evidence'>>(
-    'devices/' + encodeURIComponent(device.id) + '?from=' + hours[lo] + '&until=' + (hours[hi] + hour), signal,
+    'devices/' + encodeURIComponent(device.id) + '?from=' + hours[lo] + '&until=' + (hours[hi] + hour),
+    signal,
   )
   result.events.trips.sort((a, b) => a.start_ms - b.start_ms)
   return { ...device, ...result }

@@ -143,8 +143,9 @@ func deviceRule(c Condition) (string, predicate[GroupRow], error) {
 }
 
 type GroupResult struct {
-	SQL    string
-	Series []Sample
+	Regions map[string]int
+	SQL     string
+	Series  []Sample
 }
 
 // EvaluateGroups validates both trees before scanning the same release and window.
@@ -170,6 +171,7 @@ WHERE hour_ms >= %d AND hour_ms < %d
   AND %s
 GROUP BY hour_ms
 ORDER BY hour_ms`, from, until, Minimum, where)
+		results[i].Regions = map[string]int{}
 		results[i].Series = make([]Sample, (until-from)/Hour)
 		for j := range results[i].Series {
 			results[i].Series[j].HourMS = from + int64(j)*Hour
@@ -184,6 +186,7 @@ ORDER BY hour_ms`, from, until, Minimum, where)
 		}
 		for i, test := range tests {
 			if test(r) {
+				results[i].Regions[r.Region] += r.Devices
 				results[i].Series[(r.HourMS-from)/Hour].add(r.Movement, r.Devices)
 			}
 		}

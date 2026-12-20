@@ -20,7 +20,7 @@ export type Cell = {
   MorningCount: number
   MorningMinutes: number
 }
-export type Report = { SQL: string; Size: number; Cells: Cell[] }
+export type Report = { Overview?: import('./release').Analysis; SQL: string; Size: number; Cells: Cell[] }
 export const metrics = {
   frequency: ['Częstość wizyt', 'wizyt / 100 osób / tydz.'],
   parks: ['Wizyty w pobliżu parków', 'wizyt / 100 osób / tydz.'],

@@ -51,6 +51,7 @@ export type Scene = {
   handsets?: RegionPhone[]
   flows: boolean
   poi: boolean
+  deviceGroup: boolean
   restricted: boolean
   dist: Analysis['Distribution'][number]
   tracks: Tracks
@@ -235,6 +236,7 @@ export function drawLayer(
     tracks,
     filter,
     data,
+    deviceGroup,
     restricted,
     flows,
     poi,
@@ -412,7 +414,11 @@ export function drawLayer(
           Math.sqrt(count / Math.max(1, rows[0].count)) * Math.min(17, H / 23) * Math.min(1.5, Math.sqrt(z)),
         ),
       )
-      const label = name + ' · ' + count + (restricted ? ' osób w okresie' : ' tel. w godzinie')
+      const label =
+        name +
+        ' · ' +
+        count +
+        (deviceGroup ? ' telefonogodz.' : restricted ? ' osób w okresie' : ' tel. w godzinie')
       return { id, x, y, r, label, count, cluster, region: cluster ? undefined : name }
     })
     if (layer === 'clusters') {

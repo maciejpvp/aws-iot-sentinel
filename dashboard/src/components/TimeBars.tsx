@@ -4,7 +4,17 @@ type Bar = { value: number; label: string; detail: string; tick: string }
 export const hourLabel = (h: number) =>
   String(h).padStart(2, '0') + ':00–' + String(h + 1).padStart(2, '0') + ':00'
 
-export function TimeBars({ name, bars, counts = false }: { name: string; bars: Bar[]; counts?: boolean }) {
+export function TimeBars({
+  name,
+  bars,
+  counts = false,
+  scale,
+}: {
+  name: string
+  bars: Bar[]
+  counts?: boolean
+  scale?: number
+}) {
   const [picked, pick] = useState<number>()
   const [hover, preview] = useState<number>()
   const peak = Math.max(...bars.map((b) => b.value))
@@ -45,7 +55,7 @@ export function TimeBars({ name, bars, counts = false }: { name: string; bars: B
             }}
           >
             {counts && value > 0 && <b>{value}</b>}
-            <i style={{ height: value ? 'max(2px,' + (value / peak) * 65 + '%)' : 0 }} />
+            <i style={{ height: value ? 'max(2px,' + (value / (scale || peak)) * 65 + '%)' : 0 }} />
             <small>{tick}</small>
           </button>
         ))}

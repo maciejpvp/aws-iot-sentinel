@@ -311,7 +311,7 @@ export function Forecast({ d }: Props) {
       action={
         <Jump
           onClick={() => {
-            d.navigate('forecast')
+            if (d.view !== 'groups') d.navigate('forecast')
             d.setExpanded(true)
           }}
         >

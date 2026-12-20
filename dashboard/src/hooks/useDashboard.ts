@@ -1,3 +1,4 @@
+import { sharedHours } from '../lib/groupStats'
 import { areaView } from '../lib/zoom'
 import { useLocation, useNavigationType } from 'react-router'
 import { dashboardPath, paths, patchQuery, slugs, type View } from '../routes'
@@ -31,14 +32,14 @@ import { useCamera } from './useCamera'
 import { center, initial, tripCamera, type Hit } from '../lib/map'
 import type { Device, Review, Truth } from '../lib/types'
 
-export const groupTabs = ['Grupy', 'Kreator grup', 'Porównanie'] as const
+export const groupTabs = ['Grupy', 'Statystyki', 'Kreator grup', 'Porównanie'] as const
 export type GroupTab = (typeof groupTabs)[number]
 export type Dashboard = ReturnType<typeof useDashboard>
 export function useDashboard({
   overview,
   filter,
   interval,
-  data,
+  data: population,
   phone,
 }: Awaited<ReturnType<typeof loadAnalysis>>) {
   const initialTime = useMemo(() => busiestHour(overview.Series.slice(lastWeek[0])) + 600000, [overview])
@@ -56,7 +57,23 @@ export function useDashboard({
   const expanded = query.has('chart')
   const [trackRetry, setTrackRetry] = useState(0)
   const [trackError, setTrackError] = useState<number>()
-  const restricted = !!cohorts[filter.cohort ?? '']?.MinAge
+  const [lo, hi] = interval
+  const tab = groupTabs.find((t) => slugs[t] === params.tab) ?? 'Grupy'
+  const groups = useGroups(view === 'groups' ? tab : '', lo, hi, filter, query, params, update)
+  const groupView = view === 'groups' && (tab === 'Statystyki' || tab === 'Porównanie')
+  const deviceGroup = groupView && !groups.semantic
+  const summary = groups.reports?.[0]?.Overview
+  const deviceReport = groups.results?.[0]
+  const data = summary ?? population
+  const second = groups.reports?.[1]?.Overview
+  const [series, comparison] = useMemo(() => {
+    if (deviceGroup && deviceReport) return [deviceReport.Series, groups.results?.[1]?.Series]
+    const first = data.Series.slice(lo, hi + 1)
+    if (!second) return [first]
+    const other = second.Series.slice(lo, hi + 1)
+    return [sharedHours(first, other), sharedHours(other, first)]
+  }, [deviceGroup, deviceReport, groups.results, data, second, lo, hi])
+  const restricted = groupView || !!cohorts[filter.cohort ?? '']?.MinAge
   const rawLayer = params.layer ?? query.get('layer') ?? ''
   const layer = allowedLayer(
     Object.hasOwn(layers, rawLayer) ? (rawLayer as Layer) : 'regions',
@@ -70,7 +87,6 @@ export function useDashboard({
   const [conflict, setConflict] = useState<{ message: string; proceed: () => void }>()
   const origin = useRef<HTMLElement | null>(null)
   const { camera, setCamera, moveTo, scrollZoom } = useCamera()
-  const [lo, hi] = interval
   const first = start + lo * hour,
     last = start + (hi + 1) * hour - 1
   const sampleIndex = Number(query.get('sample') ?? -1)
@@ -88,11 +104,8 @@ export function useDashboard({
       Math.min(last, review?.points[review.index].measured_ms ?? (Number(query.get('time')) || initialTime)),
     )
   const slot = Math.floor((now - start) / hour)
-  const sampleNow = data.Series[slot]
+  const sampleNow = deviceGroup && deviceReport ? deviceReport.Series[slot - lo] : data.Series[slot]
   const dist = data.Distribution[slot]
-  const tab = groupTabs.find((t) => slugs[t] === params.tab) ?? 'Grupy'
-  const groups = useGroups(view === 'groups' ? tab : '', lo, hi, filter, query, params, update)
-  const comparison = groups.pair && groups.results ? groups.results[1].Series : undefined
   const [loaded, setLoaded] = useState<{ slot: number; rows: Tracks }>()
   const nextTrack = useRef<{ slot: number; rows: Tracks } | null>(null)
   const person = !!phone && query.get('as') !== 'device'
@@ -129,7 +142,13 @@ export function useDashboard({
         : undefined,
     [phone, tripFilter, first, last],
   )
-  const rows = useMemo(() => spatialRows(data, slot, restricted, layer), [data, slot, restricted, layer])
+  const rows = useMemo(() => {
+    if (!groupView) return spatialRows(data, slot, restricted, layer)
+    const regions = summary?.Regions ?? deviceReport?.Regions ?? {}
+    return spatialRows({ Regions: regions, Distribution: [] }, 0, true, 'regions').filter(
+      (row) => row.name !== 'Pozostałe rejony',
+    )
+  }, [data, slot, restricted, layer, groupView, deviceReport, summary])
   const selected = rows.find((row) => row.id === selection)
   const panel = !!review || !!selected || query.has('inspect')
   const canExplore = !!manifest && !restricted && !phone && spatial && layer === 'regions'
@@ -160,8 +179,11 @@ export function useDashboard({
       !!phone && !tripFilter && ((panel && !selected && inspector === 'Telefon') || view === 'map'),
       !!detailArea,
     )
-  const weekly = view === 'groups' && groups.semantic
+  const weekly = view === 'groups' && groups.weekly
   const periodOnly =
+    (view === 'groups' &&
+      (tab === 'Grupy' ||
+        (groupView && !weekly && ((!summary && !deviceReport) || (tab === 'Porównanie' && !comparison))))) ||
     !!tripFilter ||
     view === 'flows' ||
     (restricted && ['map', 'places'].includes(view)) ||
@@ -303,7 +325,6 @@ export function useDashboard({
       if (r) setCamera(center([r[1], r[2]], 2))
     } else setCamera(initial)
   }, [phone?.id, filter.place, filter.region, tripLines, review])
-  const series = useMemo(() => data.Series.slice(lo, hi + 1), [data, lo, hi])
   useEffect(() => {
     document.documentElement.classList.toggle('dark', dark)
   }, [dark])
@@ -357,14 +378,26 @@ export function useDashboard({
     return focus({ device: next.id }, undefined, range, target, 'Grupy', { asPerson })
   }
   function viewPath(target: View) {
+    if (target === 'groups' && view === 'groups') return paths.groups
     if (target === view && !review && !tripFilter) return pathname
     if (target === 'map' && layer !== 'regions') return '/map/' + layer
     return sectionPath(target, undefined, phone)
   }
   function viewPatch(target: View) {
+    if (target === 'groups')
+      return {
+        device: undefined,
+        selected: undefined,
+        inspect: undefined,
+        q: undefined,
+        chart: undefined,
+        metric: undefined,
+        part: undefined,
+        full: undefined,
+      }
     if (target === view && !review && !tripFilter) return {}
     const keep = spatial && ['map', 'places', 'overview'].includes(target)
-    const device = target === 'groups' || target === 'overview' ? null : phone
+    const device = target === 'overview' ? null : phone
     return {
       device: device?.id,
       as: device && !person ? 'device' : undefined,
@@ -536,12 +569,25 @@ export function useDashboard({
     left,
     setLeft,
     tab,
-    setTab: (t: GroupTab, id?: string) => update({}, groups.path(t, id)),
+    setTab: (t: GroupTab, id?: string) =>
+      update(
+        {
+          part: undefined,
+          full: undefined,
+          selected: undefined,
+          inspect: undefined,
+          metric: undefined,
+          chart: undefined,
+          q: undefined,
+        },
+        groups.path(t, id),
+      ),
     person,
     setPerson: (value: boolean) => update({ as: value ? undefined : 'device' }),
     tracks,
     restricted,
     groups,
+    deviceGroup,
     comparison,
     lo,
     hi,

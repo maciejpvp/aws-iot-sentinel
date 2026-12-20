@@ -150,6 +150,7 @@ func (b *Builder) Finish() View {
 }
 
 type Filter struct {
+	Members                  map[string]bool
 	Cohort                   Cohort
 	Place, Device            string
 	Ages                     map[string]int
@@ -166,6 +167,7 @@ type Sample struct {
 	N                         int
 }
 type Analysis struct {
+	Routines         *Routines `json:",omitempty"`
 	Related, Regions map[string]int
 
 	Visits map[string]int
@@ -211,7 +213,7 @@ func (v View) Analyze(f Filter, zone *time.Location) Analysis {
 	byRegion := map[string]map[string]bool{}
 	routes := map[Flow]int{}
 	hourly := map[int64]map[Flow]int{}
-	private := f.Cohort.MinAge > 0
+	private := f.Cohort.MinAge > 0 || f.Members != nil
 	rows := map[int64][]*PopulationGroup{}
 	filterMembers := private || f.Device != "" || f.Place != "" || f.Origin != ""
 	hours := int((v.End - v.Start) / Hour)
@@ -267,7 +269,7 @@ func (v View) Analyze(f Filter, zone *time.Location) Analysis {
 					owner = id
 				}
 				age := f.Ages[id]
-				if private && (age < f.Cohort.MinAge || age > f.Cohort.MaxAge) {
+				if f.Members != nil && !f.Members[id] || f.Cohort.MinAge > 0 && (age < f.Cohort.MinAge || age > f.Cohort.MaxAge) {
 					continue
 				}
 				if score {
@@ -337,7 +339,7 @@ func (v View) Analyze(f Filter, zone *time.Location) Analysis {
 		}
 	}
 	for name, cohort := range Cohorts {
-		if cohort.MinAge == 0 {
+		if f.Members != nil || cohort.MinAge == 0 {
 			continue
 		}
 		n := 0

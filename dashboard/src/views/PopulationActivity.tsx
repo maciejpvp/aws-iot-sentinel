@@ -1,7 +1,7 @@
 import { Combobox } from '../components/ui/Combobox'
 import type { Dashboard } from '../hooks/useDashboard'
 import { date, hours, hour, number, workspace } from '../lib/release'
-import { allVisits, matchReports, measure, metrics, total, type Report, type Metric } from '../lib/activity'
+import { matchReports, measure, metrics, total, type Report, type Metric } from '../lib/activity'
 import { Card } from './ActivityView'
 
 type Props = { d: Dashboard }
@@ -325,55 +325,5 @@ export function ActivityTimeline({ d }: Props) {
         {!weeks.length && <p className="subtle">Wybierz pełny tydzień raportowy.</p>}
       </div>
     </div>
-  )
-}
-
-export function Questions({ d }: Props) {
-  const g = d.groups
-  const options: [string, Metric, string][] = [
-    ['age', 'parks', 'Która grupa wieku częściej odwiedza okolice parków?'],
-    ['age', 'morning', 'Kiedy zaczynają się poranne wizyty?'],
-    ['age', 'days', 'Jak różnią się dni robocze i weekendy?'],
-    ['occupation', 'rhythm', 'Jak wygląda dzień różnych grup zawodowych?'],
-    ['nationality', 'popularity', 'Przy jakich miejscach najczęściej notujemy wizyty?'],
-  ]
-  return (
-    <details className="questions" key={d.tab}>
-      <summary>Pytania o populację</summary>
-      {options.map(([axis, metric, label]) => {
-        const choices = g.saved
-          .filter(
-            (group) =>
-              group.segment &&
-              workspace.activity!.segments[group.segment].Axis === axis &&
-              allVisits(group.root),
-          )
-          .sort(
-            (a, b) =>
-              workspace.activity!.segments[b.segment!].Size - workspace.activity!.segments[a.segment!].Size,
-          )
-        const a = choices[0],
-          b = choices.find((c) => c.segment !== a.segment)
-        if (!a || !b) return null
-        return (
-          <button
-            key={metric}
-            className="text-left text-sm hover:text-primary"
-            onClick={() => {
-              g.setIDs([a.id, b.id])
-              g.setMetric(metric)
-              d.setTab('Porównanie')
-              d.setExpanded(false)
-              if (innerWidth < 960) d.setLeft(false)
-            }}
-          >
-            {label}
-          </button>
-        )
-      })}
-      <p className="subtle">
-        Porównanie korzysta z zakresu czasu i definicji grup. Filtry urządzeń nie mają tu zastosowania.
-      </p>
-    </details>
   )
 }

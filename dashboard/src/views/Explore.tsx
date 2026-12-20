@@ -76,7 +76,7 @@ function People({ d }: Props) {
 const weekday = hours.map(
   new Intl.DateTimeFormat('pl-PL', { timeZone: workspace.timezone, weekday: 'short' }).format,
 )
-const localHour = hours.map((t) => +time(t).slice(0, 2))
+export const localHour = hours.map((t) => +time(t).slice(0, 2))
 const dayNames = Array.from({ length: 7 }, (_, i) =>
   new Intl.DateTimeFormat('pl-PL', { timeZone: 'UTC', weekday: 'short' }).format(Date.UTC(2024, 0, 1 + i)),
 )
