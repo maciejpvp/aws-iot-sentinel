@@ -3,6 +3,15 @@ variable "application" {
   default = false
 }
 
+variable "e2e" {
+  type    = bool
+  default = false
+  validation {
+    condition     = !var.e2e || var.application
+    error_message = "The bounded test requires the application."
+  }
+}
+
 locals {
   application_count = var.application ? local.stack_count : 0
   archive           = "${path.root}/../../../bin/lambda.zip"
@@ -11,6 +20,7 @@ locals {
 module "workflow" {
   count      = local.application_count
   source     = "../../modules/workflow"
+  e2e        = var.e2e
   name       = local.name
   account    = var.dev_target.account_id
   region     = var.dev_target.region
@@ -33,6 +43,7 @@ module "auth" {
 module "api" {
   count   = local.application_count
   source  = "../../modules/api"
+  e2e     = var.e2e
   name    = local.name
   bucket  = module.lake[0].buckets.data
   archive = local.archive

@@ -11,11 +11,14 @@ const Population = 100
 // InputSHA256 pins the isolated, deterministic NYC fixture, never a request parameter.
 const InputSHA256 = "b560e818473b024814f9ed00bab324d6101110bdd9cab0a96be02846b3129971"
 
+// E2ESHA256 pins cmd/seed -preset e2e for the dev cycle.
+const E2ESHA256 = "83e6f9166d67ae95dc96948eba233c8d87d19fa77a611de54f7770d3d8c8d16c"
+
 // HistorySHA256 pins the default 90-day local seed. Custom pins come from the operator.
 const HistorySHA256 = "a8947e5ef2d0464c7dfcc57e02f9d6bcbf6ad8e5baa1cbeb4d7cdd47865b0c7a"
 
 func Trusted(input, pin string) bool {
-	return input == InputSHA256 || input == HistorySHA256 || len(pin) == 64 && input == pin
+	return input == InputSHA256 || input == E2ESHA256 || input == HistorySHA256 || len(pin) == 64 && input == pin
 }
 
 type Device = v1.Device

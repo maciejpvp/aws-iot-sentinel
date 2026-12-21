@@ -38,3 +38,5 @@ coverage.*
 
 /dashboard/node_modules/
 /dashboard/dist/
+
+/tests/aws/browser/node_modules/

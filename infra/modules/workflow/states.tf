@@ -11,27 +11,27 @@ locals {
   }]
   failure = [{ ErrorEquals = ["States.ALL"], ResultPath = null, Next = "Failed" }]
 
+  worker_timeout = var.e2e ? "14m" : "55m"
   jobs = {
     Clean = {
       next    = "Features"
-      command = "States.Array('-bucket','${var.bucket}','-job',$.job,'-database','${var.database}','-table','positions','-timeout','55m')"
+      command = "States.Array('-bucket','${var.bucket}','-job',$.job,'-database','${var.database}','-table','positions','-timeout','${local.worker_timeout}')"
     }
     Features = {
       next    = "Analytics"
-      command = "States.Array('-bucket','${var.bucket}','-stage','features','-job',$.Clean,'-date',$.Date,'-prefix',States.Format('{}/features',$.Prefix),'-timeout','55m')"
+      command = "States.Array('-bucket','${var.bucket}','-stage','features','-job',$.Clean,'-date',$.Date,'-prefix',States.Format('{}/features',$.Prefix),'-timeout','${local.worker_timeout}')"
     }
     Export = {
       next    = "Publish"
-      command = "States.Array('-bucket','${var.bucket}','-stage','export','-job',$.Clean,'-date',$.Date,'-prefix',$.Prefix,'-timeout','55m')"
+      command = "States.Array('-bucket','${var.bucket}','-stage','export','-job',$.Clean,'-date',$.Date,'-prefix',$.Prefix,'-timeout','${local.worker_timeout}')"
     }
   }
 
   batch_states = {
-    for stage, job in local.jobs : stage => {
+    for stage, job in local.jobs : stage => merge({
       Type           = "Task"
       Resource       = "arn:aws:states:::batch:submitJob.sync"
-      TimeoutSeconds = 3900
-      Retry          = local.retry
+      TimeoutSeconds = var.e2e ? 960 : 3900
       Catch          = local.failure
       ResultPath     = null
       Next           = job.next
@@ -41,7 +41,8 @@ locals {
         JobQueue           = var.queue
         ContainerOverrides = { "Command.$" = job.command }
       }
-    }
+      # SubmitJob has no idempotency token.
+    }, var.e2e ? {} : { Retry = local.retry })
   }
 
   states = merge(local.batch_states, {
@@ -74,7 +75,7 @@ locals {
           Athena = {
             Type           = "Task"
             Resource       = "arn:aws:states:::athena:startQueryExecution.sync"
-            TimeoutSeconds = 900
+            TimeoutSeconds = var.e2e ? 180 : 900
             Retry          = local.retry
             ResultPath     = null
             End            = true

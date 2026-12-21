@@ -47,8 +47,11 @@ variable "network" {
   })
   nullable = false
   validation {
-    condition     = can(regex("^subnet-([a-f0-9]{8}|[a-f0-9]{17})$", var.network.subnet_id)) && can(regex("^sg-([a-f0-9]{8}|[a-f0-9]{17})$", var.network.security_group_id)) && var.network.assign_public_ip != null
-    error_message = "Select an existing subnet, security group and explicit public IP mode."
+    condition = can(regex("^subnet-([a-f0-9]{8}|[a-f0-9]{17})$", var.network.subnet_id)) && (
+      var.network.security_group_id == null ? (var.network.assign_public_ip && startswith(var.stack_id, "e2e-") && (var.repository_only || var.e2e)) :
+      can(regex("^sg-([a-f0-9]{8}|[a-f0-9]{17})$", var.network.security_group_id))
+    ) && var.network.assign_public_ip != null
+    error_message = "Only a public E2E run can request a temporary security group."
   }
 }
 

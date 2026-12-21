@@ -51,3 +51,23 @@ run "integrated" {
     error_message = "Wire all dev services with the built Lambda and dashboard."
   }
 }
+
+run "bounded_e2e" {
+  command = plan
+  variables {
+    application = true
+    e2e         = true
+    stack_id    = "e2e-demo"
+    network     = { subnet_id = "subnet-12345678", security_group_id = null, assign_public_ip = true }
+  }
+  assert {
+    condition = (
+      length(aws_security_group.e2e[0].ingress) == 0 &&
+      one(aws_security_group.e2e[0].egress).to_port == 443 &&
+      local.limits.worker == { memory_mib = 8192, timeout_seconds = 900 } &&
+      local.limits.scan_bytes == 134217728 && length(module.ingestion) == 0 &&
+      module.api[0].protected && module.frontend[0].removable && module.workflow[0].removable
+    )
+    error_message = "Bound the E2E run and leave MQTT disabled without a certificate."
+  }
+}

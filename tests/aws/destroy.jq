@@ -12,7 +12,8 @@ def cert: test("^arn:aws:iot:"+$region+":"+$account+":cert/[a-f0-9]{64}$");
 def children($changes;$type): [$changes[] | select(.type==$type) | .change.before | select(tagged and .name==$name) | .id | strings];
 def owned($type;$changes):
   (.region // $region)==$region and
-  if $type=="aws_s3_bucket" then tagged and bucket and .force_destroy
+  if $type=="aws_security_group" then $backend=="" and tagged and .name==$name and ($stack|startswith("e2e-"))
+  elif $type=="aws_s3_bucket" then tagged and bucket and .force_destroy
   elif (["aws_s3_bucket_public_access_block","aws_s3_bucket_lifecycle_configuration",
          "aws_s3_bucket_server_side_encryption_configuration","aws_s3_bucket_policy"]|index($type)) then bucket
   elif $type=="aws_iam_role_policy" then (.role|role) and (.name=="analytics" or .name=="clean" or .name=="pull-and-log" or .name=="invoke" or .name=="delivery" or .name=="workflow")

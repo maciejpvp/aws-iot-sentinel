@@ -43,11 +43,16 @@ replay: check-go
 test-emulator: check-go
 	sh tests/emulator/run.sh
 
-.PHONY: test-aws cleanup-aws
+.PHONY: test-aws cleanup-aws test-aws-e2e test-aws-e2e-mqtt
+
+test-aws-e2e test-aws-e2e-mqtt: export PATH := $(CURDIR)/bin/toolchain:$(PATH)
+test-aws-e2e test-aws-e2e-mqtt: check-go check-terraform
+	bash tests/aws/dev.sh $(@:test-aws-%=%)
 
 test-aws: check-go check-terraform
 	bash tests/aws/dev.sh cycle
 
+cleanup-aws: export PATH := $(CURDIR)/bin/toolchain:$(PATH)
 cleanup-aws: check-terraform
 	bash tests/aws/dev.sh cleanup
 

@@ -15,6 +15,7 @@ import (
 	"github.com/maciejpvp/aws-iot-sentinel/configs"
 	v1 "github.com/maciejpvp/aws-iot-sentinel/contracts/v1"
 	"github.com/maciejpvp/aws-iot-sentinel/internal/adapters"
+	"github.com/maciejpvp/aws-iot-sentinel/internal/demo"
 	"github.com/maciejpvp/aws-iot-sentinel/internal/simulator"
 )
 
@@ -27,7 +28,7 @@ func main() {
 func run() error {
 	var c simulator.Config
 	dir := flag.String("output", "", "new local lake directory")
-	preset := flag.String("preset", "development", "development, demo, showcase, stress")
+	preset := flag.String("preset", "development", "development, e2e, demo, showcase, stress")
 	date := flag.String("start", "2026-01-05", "first local date")
 	flag.IntVar(&c.People, "people", 0, "override population")
 	flag.IntVar(&c.Days, "days", 0, "override local days")
@@ -44,7 +45,7 @@ func run() error {
 	flag.Float64Var(&c.Jitter, "jitter", .14, "interval variation (0..1)")
 	flag.BoolVar(&c.Large, "allow-large", false, "allow large local output")
 	flag.Parse()
-	sizes := map[string][2]int{"development": {100, 7}, "demo": {1000, 30}, "showcase": {10000, 90}, "stress": {100000, 7}}
+	sizes := map[string][2]int{"e2e": {25, 7}, "development": {100, 7}, "demo": {1000, 30}, "showcase": {10000, 90}, "stress": {100000, 7}}
 	size, ok := sizes[*preset]
 	if !ok || *dir == "" || flag.NArg() != 0 {
 		return fmt.Errorf("provide -output and a valid -preset")
@@ -96,6 +97,9 @@ func run() error {
 	}
 	if _, err = v1.DecodeManifest(raw); err != nil {
 		return err
+	}
+	if *preset == "e2e" && fmt.Sprintf("%x", sha256.Sum256(raw)) != demo.E2ESHA256 {
+		return fmt.Errorf("unexpected E2E manifest, refusing unpinned data")
 	}
 	if err = dst.Create(ctx, req.InputManifest, bytes.NewReader(raw)); err != nil {
 		return err

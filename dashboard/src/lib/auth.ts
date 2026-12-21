@@ -54,7 +54,6 @@ export async function apiFetch(path: string, init: RequestInit) {
   if (!path.startsWith('/api/v1/')) throw Error('Invalid API path')
   const headers = new Headers(init.headers)
   if (token) headers.set('Authorization', 'Bearer ' + token)
-  const response = await fetch(path, { ...init, headers, redirect: 'error' })
-  if (token && response.status === 401) location.reload()
-  return response
+  // Let the user retry explicitly. A persistent 401 must not restart OAuth in a loop.
+  return fetch(path, { ...init, headers, redirect: 'error' })
 }

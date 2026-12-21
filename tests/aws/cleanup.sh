@@ -15,8 +15,12 @@ drain() {
     while read -r execution; do
       aws stepfunctions stop-execution --execution-arn "$execution" >/dev/null
     done < "$report/executions"
-    aws stepfunctions list-executions --state-machine-arn "$machine" --status-filter RUNNING |
-      jq -e '.executions==[]' >/dev/null
+    for ((i=0;i<20;i++)); do
+      if aws stepfunctions list-executions --state-machine-arn "$machine" --status-filter RUNNING |
+        jq -e '.executions==[]' >/dev/null; then break; fi
+      sleep 3
+    done
+    [[ $i -lt 20 ]] || { echo "Workflow still active" >&2; return 1; }
   fi
   if owns aws_batch_job_queue; then
     for ((i=0;i<30;i++)); do
@@ -91,6 +95,9 @@ remove_runtime_data() {
 # Query even after an interrupted run with an empty state. A match never authorizes deletion.
 remaining() {
   local ip
+  if [[ ${interactive:-false} == true ]]; then
+    aws ec2 describe-security-groups --filters "Name=group-name,Values=$name" | jq -r '.SecurityGroups[].GroupId'
+  fi
   aws s3api list-buckets | jq -r --arg n "$name" '.Buckets[].Name|select(.==$n+"-data" or .==$n+"-results" or .==$n+"-truth" or .==$n+"-site")'
   aws ecr describe-repositories | jq -r --arg n "$name" '.repositories[]|select(.repositoryName==$n)|.repositoryArn'
   aws athena list-work-groups | jq -r --arg n "$name" '.WorkGroups[].Name|select(.==$n)'
@@ -124,7 +131,7 @@ remaining() {
 cleanup() {
   local expires="" i job
   echo "Cleanup $name in $region. On failure inspect $report and retry make cleanup-aws." >&2
-  if [[ $mode == cycle ]]; then expires=$TF_VAR_expires_at; fi
+  if [[ $mode != cleanup ]]; then expires=$TF_VAR_expires_at; fi
   tf plan -destroy -input=false -out="$scratch/destroy.tfplan"
   tf show -json "$scratch/destroy.tfplan" | jq -e --arg name "$name" --arg stack "$stack" \
     --arg account "$account" --arg region "$region" --arg backend "$backend" --arg database "$database" \
@@ -141,7 +148,7 @@ cleanup() {
       jq -r '.jobs[].container.networkInterfaces[]?.privateIpv4Address // empty' >> "$scratch/ips"
   done < "$report/jobs"
   remove_runtime_data
-  tf apply -input=false "$scratch/destroy.tfplan"
+  apply_plan destroy "$scratch/destroy.tfplan"
   tf show -json | jq -e '[.values.root_module | .. | objects | select(.mode?=="managed")] | length==0' >/dev/null
   for ((i=0;i<20;i++)); do
     remaining > "$report/remaining"
@@ -154,4 +161,30 @@ cleanup() {
   echo "Resources still visible for $name in $region. Inspect and retry make cleanup-aws." >&2
   cat "$report/remaining" >&2
   return 1
+}
+
+apply_plan() {
+  local phase=$1 plan=$2
+  tf apply -no-color -input=false "$plan" 2>&1 |
+    awk -v phase="$phase" -v report="$report/$phase-error.txt" -f tests/aws/diagnostics.awk
+}
+
+finish() {
+  local code=$?
+  trap - EXIT
+  trap '' INT TERM HUP
+  # A second EXIT trap registered inside EXIT would never run.
+  set +e
+  ( set -e; cleanup )
+  local cleanup_status=$?
+  local file
+  for file in "$report"/{deploy,destroy}-error.txt; do
+    if [[ -s $file ]]; then
+      cat "$file" >&2
+      echo "Saved summary: $file" >&2
+    fi
+  done
+  rm -rf -- "${scratch:?}" || exit 1
+  if ((cleanup_status != 0)); then exit "$cleanup_status"; fi
+  exit "$code"
 }

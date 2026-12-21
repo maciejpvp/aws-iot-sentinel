@@ -3,6 +3,10 @@ variable "bucket" { type = string }
 variable "archive" { type = string }
 variable "issuer" { type = string }
 variable "client" { type = string }
+variable "e2e" {
+  type    = bool
+  default = false
+}
 
 locals {
   endpoints = jsondecode(file("${path.module}/../../../contracts/v1/endpoints.json"))
@@ -53,7 +57,7 @@ resource "aws_apigatewayv2_stage" "dev" {
   default_route_settings {
     throttling_burst_limit   = 20
     throttling_rate_limit    = 10
-    detailed_metrics_enabled = true
+    detailed_metrics_enabled = false
   }
 }
 
@@ -74,7 +78,7 @@ module "operation" {
   name        = "${var.name}-${each.key}"
   archive     = var.archive
   handler     = each.value.handler
-  memory      = each.value.memory
+  memory      = var.e2e ? min(each.value.memory, 1024) : each.value.memory
   timeout     = each.value.timeout
   environment = { BUCKET = var.bucket }
   permissions = [{

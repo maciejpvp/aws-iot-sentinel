@@ -1,3 +1,7 @@
+variable "e2e" {
+  type    = bool
+  default = false
+}
 variable "name" { type = string }
 variable "account" { type = string }
 variable "region" { type = string }
@@ -21,7 +25,7 @@ resource "aws_sfn_state_machine" "release" {
   type     = "STANDARD"
   definition = jsonencode({
     StartAt        = "Prepare"
-    TimeoutSeconds = 18000
+    TimeoutSeconds = var.e2e ? 1800 : 18000
     States         = local.states
   })
   depends_on = [aws_iam_role_policy.workflow]

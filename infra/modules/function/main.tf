@@ -61,6 +61,7 @@ resource "aws_lambda_function" "fn" {
   depends_on = [aws_iam_role_policy.fn]
 }
 
+output "memory" { value = aws_lambda_function.fn.memory_size }
 output "arn" { value = aws_lambda_function.fn.arn }
 output "invoke" { value = aws_lambda_function.fn.invoke_arn }
 output "name" { value = aws_lambda_function.fn.function_name }

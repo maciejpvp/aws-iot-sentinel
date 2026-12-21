@@ -18,6 +18,7 @@ run "workflow" {
   command = plan
   module { source = "../../modules/workflow" }
   variables {
+    e2e        = true
     name       = "iot-dev-test"
     account    = "123456789012"
     region     = "eu-west-1"
@@ -44,6 +45,8 @@ run "workflow" {
     condition = (
       output.removable &&
       aws_sfn_state_machine.release.type == "STANDARD" &&
+      alltrue([for task in values(local.batch_states) : !can(task.Retry) && task.TimeoutSeconds == 960]) &&
+      local.states.Analytics.ItemProcessor.States.Athena.TimeoutSeconds == 180 &&
       local.states.Analytics.MaxConcurrency == 1 &&
       local.states.Analytics.Next == "Export" &&
       local.states.Export.Next == "Publish" &&
@@ -58,6 +61,7 @@ run "api" {
   command = plan
   module { source = "../../modules/api" }
   variables {
+    e2e     = true
     name    = "iot-dev-test"
     bucket  = "iot-dev-test-data"
     archive = "tests/site/index.html"
@@ -75,6 +79,10 @@ run "api" {
   }
   assert {
     condition = (
+      module.operation["active"].memory == 256 &&
+      module.operation["workspace"].memory == 1024 &&
+      alltrue([for fn in module.operation : fn.memory <= 1024]) &&
+      !aws_apigatewayv2_stage.dev.default_route_settings[0].detailed_metrics_enabled &&
       output.protected &&
       length(output.routes) == length(aws_lambda_permission.api) &&
       endswith(aws_lambda_permission.api["device"].source_arn, "/GET/api/v1/devices/*") &&

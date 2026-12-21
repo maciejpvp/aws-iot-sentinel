@@ -10,7 +10,11 @@ locals {
     worker     = { memory_mib = 8192, timeout_seconds = 3600 }
     scan_bytes = 2147483648
   }
-  limits = var.application ? local.application_limits : local.clean_limits
+  e2e_limits = {
+    worker     = { memory_mib = 8192, timeout_seconds = 900 }
+    scan_bytes = 134217728
+  }
+  limits = var.e2e ? local.e2e_limits : var.application ? local.application_limits : local.clean_limits
 }
 
 # The repository is the only resource needed to push the first immutable image.
@@ -38,12 +42,26 @@ data "aws_subnet" "dev" {
 }
 
 data "aws_security_group" "dev" {
-  id = var.network.security_group_id
+  count = var.network.security_group_id == null ? 0 : 1
+  id    = var.network.security_group_id
   lifecycle {
     postcondition {
       condition     = self.vpc_id == data.aws_subnet.dev.vpc_id
       error_message = "The security group and subnet must belong to the same VPC."
     }
+  }
+}
+
+resource "aws_security_group" "e2e" {
+  count   = var.network.security_group_id == null ? local.stack_count : 0
+  name    = local.name
+  vpc_id  = data.aws_subnet.dev.vpc_id
+  ingress = []
+  egress {
+    protocol    = "tcp"
+    from_port   = 443
+    to_port     = 443
+    cidr_blocks = ["0.0.0.0/0"]
   }
 }
 
@@ -61,7 +79,7 @@ module "compute" {
   name         = local.name
   region       = var.dev_target.region
   account_id   = var.dev_target.account_id
-  network      = var.network
+  network      = var.network.security_group_id != null ? var.network : merge(var.network, { security_group_id = aws_security_group.e2e[0].id })
   analytics    = var.application
   limits       = local.limits.worker
   bucket       = module.lake[0].buckets.data

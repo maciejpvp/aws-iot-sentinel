@@ -57,3 +57,130 @@ aws() {
 }
 remaining > "$scratch/check"
 [[ $(cat "$scratch/check") == "$name-data" ]]
+
+source tests/aws/e2e.sh
+source tests/aws/preflight.sh
+region=eu-central-1
+stack=e2e-demo
+mode=e2e
+TF_VAR_network='{"assign_public_ip":true,"subnet_id":"subnet-test","security_group_id":"sg-test"}'
+TF_VAR_budget='{"estimated_usd":0.25,"maximum_usd":1}'
+e2e_limits
+if TF_VAR_budget='{"estimated_usd":0.25,"maximum_usd":10}' e2e_limits; then exit 1; fi
+if TF_VAR_network='{"assign_public_ip":false}' e2e_limits; then exit 1; fi
+aws() {
+  case "$1 $2" in
+    "ec2 describe-subnets") echo '{"Subnets":[{"AvailableIpAddressCount":1,"VpcId":"vpc-test"}]}' ;;
+    "ec2 describe-security-groups") printf '{"SecurityGroups":[{"VpcId":"vpc-test","IpPermissionsEgress":[{"IpProtocol":"-1"}],"IpPermissions":%s}]}' "$ingress" ;;
+    "ec2 describe-route-tables") echo '{"RouteTables":[{"Routes":[{"State":"active","DestinationCidrBlock":"0.0.0.0/0","GatewayId":"igw-test"}]}]}' ;;
+    "iam get-role") return 0 ;;
+    "stepfunctions describe-execution") echo x >> "$scratch/polls"; echo "$outcome" ;;
+    *) return 1 ;;
+  esac
+}
+ingress='[]'
+preflight
+ingress='[{}]'
+set +e
+(set -e; preflight)
+result=$?
+set -e
+[[ $result != 0 ]]
+
+sleep() { :; }
+outcome=SUCCEEDED
+wait_release fake
+outcome=FAILED
+if wait_release fake 2>/dev/null; then exit 1; fi
+[[ $(wc -l < "$scratch/polls") == 2 ]]
+outcome=RUNNING
+if wait_release fake 2>/dev/null; then exit 1; fi
+[[ $(wc -l < "$scratch/polls") == 182 ]]
+
+# A failed step must clean up exactly once and keep its failure status.
+outer=$scratch
+report=$outer
+tf() {
+  echo "Error: creating Lambda Function (private-name): operation error Lambda: CreateFunction, StatusCode: 400, RequestID: private-id, InvalidParameterValueException: MemorySize must be smaller" >&2
+  echo '  with module.api.aws_lambda_function.fn,' >&2
+  echo "Error: AccessDenied: private-token" >&2
+  return 17
+}
+set +e
+apply_plan deploy fake > "$outer/live"
+result=$?
+set -e
+[[ $result == 17 ]]
+grep -q private-id "$outer/live"
+grep -q 'Lambda: CreateFunction' "$report/deploy-error.txt"
+grep -q 'InvalidParameterValueException' "$report/deploy-error.txt"
+grep -q 'Lambda memory size' "$report/deploy-error.txt"
+if grep -Eq 'private|AccessDenied' "$report/deploy-error.txt"; then exit 1; fi
+set +e
+(
+  set -e
+  scratch="$outer/work"
+  mkdir "$scratch"
+  cleanup() { echo cleanup >> "$outer/log"; }
+  trap finish EXIT
+  exit 17
+) 2>"$outer/replay"
+result=$?
+set -e
+[[ $result == 17 && $(cat "$outer/log") == cleanup && ! -e "$outer/work" ]]
+grep -q 'InvalidParameterValueException' "$outer/replay"
+report="$outer/empty"
+set +e
+(
+  set -e
+  scratch="$outer/work"
+  mkdir "$scratch"
+  cleanup() { return 23; }
+  trap finish EXIT
+  exit 0
+)
+result=$?
+set -e
+[[ $result == 23 && ! -e "$outer/work" ]]
+
+initial='{"resource_changes":[{"mode":"managed","type":"aws_ecr_repository","change":{"actions":["create"],"after":{"name":"demo","force_delete":true}}}]}'
+create() {
+  jq -e --arg name demo --arg backend state --arg expires x --argjson first true --argjson mqtt false -f tests/aws/create.jq >/dev/null
+}
+create <<<"$initial"
+for edit in '.type="aws_nat_gateway"' '.change.actions=["update"]' '.change.after.force_delete=false' '.change.after.name="other"'; do
+  if jq ".resource_changes[0] |= ($edit)" <<<"$initial" | create; then exit 1; fi
+done
+
+# Browser login discovery, explicit approval and recovery without a real AWS CLI.
+source tests/aws/interactive.sh
+(
+  cd "$outer"
+  mode=e2e
+  openssl() { echo abcdef12; }
+  identity=arn:aws:iam::123456789012:user/dev
+  session='{"SessionToken":"temporary"}'
+  aws() {
+    case "$1 $2" in
+      "sts get-caller-identity") echo "$identity" ;;
+      "configure export-credentials") echo "$session" ;;
+      "ec2 describe-vpcs") echo '{"Vpcs":[{"VpcId":"vpc-12345678"}]}' ;;
+      "ec2 describe-subnets") echo '{"Subnets":[{"SubnetId":"subnet-12345678","AvailableIpAddressCount":5,"State":"available"}]}' ;;
+      *) return 1 ;;
+    esac
+  }
+  target=123456789012/eu-central-1/e2e-abcdef12
+  if interactive_target <<<no >/dev/null 2>&1; then exit 1; fi
+  if session='{}' interactive_target <<<"e2e/$target" >/dev/null 2>&1; then exit 1; fi
+  if identity=arn:aws:iam::123456789012:root interactive_target <<<"e2e/$target" >/dev/null 2>&1; then exit 1; fi
+  interactive_target <<<"e2e/$target" >/dev/null
+  [[ $account/$region/$stack == "$target" && -z $backend ]]
+  jq -e '.security_group_id==null and .assign_public_ip and .subnet_id=="subnet-12345678"' <<<"$DEV_NETWORK_JSON" >/dev/null
+  mode=cleanup
+  DEV_STACK_ID=$stack
+  if interactive_target <<<"cleanup/$target" >/dev/null 2>&1; then exit 1; fi
+  mkdir -p "out/dev/$target"
+  echo '{}' > "out/dev/$target/terraform.tfstate"
+  echo subnet-12345678 > "out/dev/$target/subnet"
+  interactive_target <<<"cleanup/$target" >/dev/null
+)
