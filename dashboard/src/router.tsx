@@ -26,6 +26,14 @@ export const router = createBrowserRouter([
     shouldRevalidate: ({ currentUrl, currentParams, nextUrl, nextParams }) => {
       try {
         return (
+          (currentUrl.pathname !== nextUrl.pathname &&
+            (currentParams.mode === 'discovered' ||
+              nextParams.mode === 'discovered' ||
+              currentUrl.searchParams.has('discovery_id') ||
+              nextUrl.searchParams.has('discovery_id'))) ||
+          ['discovery_id', 'week', 'release', 'compare_group', 'episode'].some(
+            (k) => currentUrl.searchParams.get(k) !== nextUrl.searchParams.get(k),
+          ) ||
           JSON.stringify(inputs(currentUrl, currentParams)) !== JSON.stringify(inputs(nextUrl, nextParams))
         )
       } catch {

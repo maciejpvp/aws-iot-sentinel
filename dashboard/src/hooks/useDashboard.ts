@@ -37,6 +37,7 @@ export type GroupTab = (typeof groupTabs)[number]
 export type Dashboard = ReturnType<typeof useDashboard>
 export function useDashboard({
   overview,
+  discovery,
   filter,
   interval,
   data: population,
@@ -59,8 +60,17 @@ export function useDashboard({
   const [trackError, setTrackError] = useState<number>()
   const [lo, hi] = interval
   const tab = groupTabs.find((t) => slugs[t] === params.tab) ?? 'Grupy'
-  const groups = useGroups(view === 'groups' ? tab : '', lo, hi, filter, query, params, update)
-  const groupView = view === 'groups' && (tab === 'Statystyki' || tab === 'Porównanie')
+  const groups = useGroups(
+    view === 'groups' && !discovery.discovered ? tab : '',
+    lo,
+    hi,
+    filter,
+    query,
+    params,
+    update,
+  )
+  const groupView =
+    !discovery.discovered && view === 'groups' && (tab === 'Statystyki' || tab === 'Porównanie')
   const deviceGroup = groupView && !groups.semantic
   const summary = groups.reports?.[0]?.Overview
   const deviceReport = groups.results?.[0]
@@ -181,6 +191,8 @@ export function useDashboard({
     )
   const weekly = view === 'groups' && groups.weekly
   const periodOnly =
+    discovery.discovered ||
+    discovery.missing ||
     (view === 'groups' &&
       (tab === 'Grupy' ||
         (groupView && !weekly && ((!summary && !deviceReport) || (tab === 'Porównanie' && !comparison))))) ||
@@ -251,6 +263,7 @@ export function useDashboard({
     const allowed = allowedLayer(next, restricted, !!manifest)
     update(
       {
+        episode: undefined,
         layer: view === 'map' ? undefined : allowed,
         selected: undefined,
         inspect: undefined,
@@ -261,11 +274,20 @@ export function useDashboard({
   }
   const tracks = useMemo<Tracks>(() => {
     if (!needsTracks || loaded?.slot !== slot) return {}
-    if (slot < hi) return loaded.rows
-    return Object.fromEntries(
-      Object.entries(loaded.rows).map(([id, ps]) => [id, ps.filter(([t]) => t <= last)]),
-    )
-  }, [needsTracks, loaded, slot, hi, last])
+    const episode = discovery.episode
+    const rows =
+      discovery.useGroup && discovery.group
+        ? Object.fromEntries(
+            Object.entries(loaded.rows).filter(
+              ([id]) =>
+                (!episode || id === episode.phone_a || id === episode.phone_b) &&
+                discovery.group!.members.includes(workspace.devices[id]?.Owner.id ?? id),
+            ),
+          )
+        : loaded.rows
+    if (slot < hi) return rows
+    return Object.fromEntries(Object.entries(rows).map(([id, ps]) => [id, ps.filter(([t]) => t <= last)]))
+  }, [needsTracks, loaded, slot, hi, last, discovery])
   useLayoutEffect(() => {
     setTrackError(undefined)
     if (!needsTracks) {
@@ -386,6 +408,8 @@ export function useDashboard({
   function viewPatch(target: View) {
     if (target === 'groups')
       return {
+        discovery_id: undefined,
+        compare_group: undefined,
         device: undefined,
         selected: undefined,
         inspect: undefined,
@@ -399,6 +423,7 @@ export function useDashboard({
     const keep = spatial && ['map', 'places', 'overview'].includes(target)
     const device = target === 'overview' ? null : phone
     return {
+      episode: undefined,
       device: device?.id,
       as: device && !person ? 'device' : undefined,
       selected: keep ? (selection ?? undefined) : undefined,
@@ -446,7 +471,9 @@ export function useDashboard({
       same && params.stayId && options.subsection === undefined
         ? pathname
         : target === 'groups'
-          ? groups.path(groupTab, same ? params.groupId : undefined)
+          ? discovery.discovered
+            ? pathname
+            : groups.path(groupTab, same ? params.groupId : undefined)
           : target === 'map'
             ? mapped
               ? pathname
@@ -455,6 +482,9 @@ export function useDashboard({
     const asPerson = options.asPerson ?? person
     update(
       {
+        ...(device && discovery.group && !discovery.group.members.includes(device.owner.id ?? device.id)
+          ? { discovery_id: undefined }
+          : {}),
         region: next.region,
         cohort: next.cohort,
         movement: next.movement,
@@ -538,6 +568,7 @@ export function useDashboard({
   }
   return {
     overview,
+    discovery,
     query,
     params,
     update,

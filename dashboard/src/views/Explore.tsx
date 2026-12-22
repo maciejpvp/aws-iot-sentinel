@@ -1,3 +1,4 @@
+import { Tags, Connections } from './Discovery'
 import { Combobox } from '../components/ui/Combobox'
 import { occupations } from '../lib/groups'
 import { Stays } from './Stays'
@@ -227,7 +228,12 @@ function ownerID(id: string) {
 function Related({ d }: Props) {
   const p = d.phone!
   const pairs = p.events.pairs
-    .filter((pair) => ownerID(pair.phone_a) !== ownerID(pair.phone_b))
+    .filter(
+      (pair) =>
+        ownerID(pair.phone_a) !== ownerID(pair.phone_b) &&
+        (!d.discovery.group ||
+          [pair.phone_a, pair.phone_b].every((id) => d.discovery.group!.members.includes(ownerID(id)))),
+    )
     .toSorted((a, b) => b.together_s - a.together_s)
   return (
     <Card
@@ -260,8 +266,12 @@ function Similar({ d }: Props) {
       sharedMovement(
         d.overview.Distribution.slice(d.lo, d.hi + 1).map((v) => v.Movement),
         d.phone!.id,
-      ).filter(([id]) => ownerID(id) !== ownerID(d.phone!.id)),
-    [d.lo, d.hi, d.phone],
+      ).filter(
+        ([id]) =>
+          ownerID(id) !== ownerID(d.phone!.id) &&
+          (!d.discovery.group || d.discovery.group.members.includes(ownerID(id))),
+      ),
+    [d.lo, d.hi, d.phone, d.discovery.group],
   )
   return (
     <Card
@@ -331,6 +341,7 @@ function Profile({ d }: Props) {
         </button>
         <Jump onClick={() => d.focus({}, undefined, undefined, 'people')}>Wszystkie osoby</Jump>
       </section>
+      <Tags d={d} />
       {['Podsumowanie', 'Przejazdy', 'Powtarzalne trasy'].includes(d.section) && <Trips d={d} />}
       {d.section === 'Podsumowanie' && (
         <div className="between flex-wrap gap-2">
@@ -450,6 +461,7 @@ export function LinksView({ d }: Props) {
           Mapa
         </button>
       </section>
+      {!d.phone && d.discovery.group && <Connections d={d} />}
       <p className="subtle">Bliskość urządzeń lub miejsc nie potwierdza relacji między osobami.</p>
       {d.section === d.sections[0] && (d.phone ? <Related d={d} /> : <People d={d} />)}
       {d.section === d.sections[1] && (d.phone ? <Similar d={d} /> : <Ages d={d} />)}

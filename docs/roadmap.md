@@ -83,6 +83,10 @@ Na razie budujemy tylko **dev**. Każda faza ma sprawdzalny wynik. Od pierwszego
 
 Po fazie 4 możemy rozpocząć eksperyment na syntetycznych danych. Pozostaje on poza kryteriami odbioru sześciu faz MVP. Chcemy sprawdzić, które urządzenia regularnie tworzą grupy, co łączy różne grupy i jak ich skład zmienia się z tygodnia na tydzień. **Współobecność telefonów nie potwierdza znajomości ani rodzaju relacji między ludźmi.**
 
+- [x] W zaufanej symulacji dodać tygodniowe grupy współobecności, tagi osób, historię, dowody i wspólny filtr dashboardu.
+
+[Opis automatycznych grup osób](discovered-groups.md) obejmuje przejście od epizodów telefonów do tygodniowego członkostwa właścicieli, publikację wspólnego katalogu i integrację z dashboardem. Graf telefonów pozostaje źródłem dowodów.
+
 ### Analiza grafowa w Go
 
 - [ ] Zbudować w pamięci workera graf dla wybranego okna czasu i `release_id`. Przy 100 telefonach mamy najwyżej 4950 nieuporządkowanych par. Węzeł oznacza telefon, a jedna nieskierowana krawędź zbiera epizody pary w tym oknie.

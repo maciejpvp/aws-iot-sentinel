@@ -21,6 +21,7 @@ func (doc Snapshot) aggregate() Snapshot {
 	manifest, _ := json.Marshal(map[string]any{"timezone": m.Timezone, "days": []any{struct{}{}}})
 	doc.Files = map[string]json.RawMessage{"district.geojson": doc.Files["district.geojson"], "manifest.json": manifest}
 	doc.Devices = nil
+	doc.Discovery = nil
 	doc.View.Tracks = nil
 	doc.View.Index = nil
 	doc.View.Groups = slices.DeleteFunc(slices.Clone(doc.View.Groups), func(g population.PopulationGroup) bool { return g.Count < population.Minimum })

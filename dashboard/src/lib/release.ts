@@ -68,8 +68,13 @@ export async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
   if (!res.ok) throw Error('Release unavailable')
   return res.json()
 }
-export function analyze(f: Filter, range?: [number, number], signal?: AbortSignal) {
-  const q = new URLSearchParams()
+export function analyze(
+  f: Filter,
+  range?: [number, number],
+  signal?: AbortSignal,
+  discovery?: { discovery_id: string; week: string; release: string },
+) {
+  const q = new URLSearchParams(discovery)
   if (range) {
     q.set('from', String(hours[range[0]]))
     q.set('until', String(hours[range[1]] + hour))
@@ -81,6 +86,7 @@ export function analyze(f: Filter, range?: [number, number], signal?: AbortSigna
   return get<Analysis>('population?' + q, signal)
 }
 export const workspace = await get<{
+  discovery?: { weeks: import('./discovery').Week[]; version: number; release: string }
   group_overview?: boolean
   activity?: import('./groups').ActivitySchema
   dimensions: { region: Record<string, boolean>; movement: Record<string, boolean> }

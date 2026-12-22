@@ -1,3 +1,4 @@
+import { Discovered } from './Discovery'
 import { Popover } from 'radix-ui'
 import { Combobox } from '../components/ui/Combobox'
 import { Sections } from '../components/Sections'
@@ -621,6 +622,7 @@ export function Groups({ d }: Props) {
   const g = d.groups
   const [remove, setRemove] = useState('')
   const [search, find] = useState('')
+  if (d.discovery.discovered) return <Discovered d={d} />
   const blank = g.blank
   function edit(root: Block, name = '', id = '', segment = blank.segment) {
     const group = { root, name, id, segment }
@@ -628,8 +630,18 @@ export function Groups({ d }: Props) {
     d.update({ rule: id ? g.definition(group) : undefined })
     d.setTab('Kreator grup', id)
   }
-  const mode = schema && Object.keys(schema.segments).length > 0 && (
+  const mode = (workspace.discovery || (schema && Object.keys(schema.segments).length > 0)) && (
     <div className="segments" aria-label="Zbiór">
+      {workspace.discovery && (
+        <button
+          aria-pressed={false}
+          onClick={() =>
+            d.update({ discovery_id: undefined, compare_group: undefined }, '/groups/discovered/list')
+          }
+        >
+          Odkryte
+        </button>
+      )}
       <button aria-pressed={g.semantic} onClick={() => g.switchMode(true)}>
         Populacja
       </button>

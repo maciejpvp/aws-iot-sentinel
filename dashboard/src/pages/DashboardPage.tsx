@@ -1,3 +1,4 @@
+import { DiscoveryUnavailable } from '../views/Discovery'
 import { Outlet, useLoaderData } from 'react-router'
 import type { loadAnalysis } from '../lib/navigation'
 import { useState, useEffect, useRef } from 'react'
@@ -154,7 +155,7 @@ export function DashboardPage() {
                 <Scope d={d} />
                 <ViewSections d={d} />
                 <div className="content stack flex-1" key={d.view + d.section}>
-                  <Outlet context={d} />
+                  {d.discovery.missing ? <DiscoveryUnavailable d={d} /> : <Outlet context={d} />}
                 </div>
               </div>
               <aside

@@ -1,9 +1,4 @@
--- One 60-bit mask per UTC hour. Repeated local hours remain distinct.
-WITH coverage AS (
- SELECT phone_id,local_date,hour_ms,
- bitwise_or_agg(bitwise_left_shift(BIGINT '1',CAST((minute_ms-hour_ms)/60000 AS integer))) AS mask
- FROM minutes GROUP BY 1,2,3
-), observed AS (
+WITH observed AS (
  SELECT a.phone_id AS phone_a,b.phone_id AS phone_b,a.local_date,sum(bit_count(bitwise_and(a.mask,b.mask),64))*60 AS both_observed_s
  FROM coverage a JOIN coverage b ON a.hour_ms=b.hour_ms AND a.phone_id<b.phone_id
  WHERE bitwise_and(a.mask,b.mask)<>0

@@ -66,3 +66,7 @@ Zaczynamy od 7 dni dla pełnej populacji. Rejestrujemy skanowane bajty Athena, c
 Wyjątek dla przypiętej symulacji obejmuje współrzędne w decymetrach z całego wydania. Lokalne API indeksuje je przy starcie. Lambda odczytuje indeks przygotowany przez Batch, udostępnia godzinami i utrzymuje w pamięci. Ścieżka v2 nie tworzy historii indywidualnej.
 
 API liczy statystyki na skompaktowanych grupach, bez skanowania GPS. Obecna implementacja przelicza okno przy publikacji i przechowuje wynik JSON w pamięci. Przy większej skali kolejnym etapem jest utrwalenie grup w Parquet ZSTD według daty UTC i wersji reguł, ponowne użycie partycji po skrócie Clean oraz odczyt przez Glue i Athenę. Zmiana partycji wymaga odtworzenia zależnych prognoz do 28 dni. Przed wdrożeniem mierzymy czas do publikacji, pamięć, bajty odczytane i p95 odpowiedzi dla filtrowanej doby.
+
+## Tygodniowe grupy osób
+
+Wspólny SELECT [coverage](../analytics/sql/coverage.sql) wystawia 60-bitową maskę minut na telefon i godzinę UTC dla `pair_day` oraz publikacji. [Publisher](../internal/release/publish.go) w zaufanej symulacji z rejestrem używa tych masek i odczytanych epizodów, aby [wyliczyć skład grup](../internal/discovery/discovery.go) przed utworzeniem manifestu. Wynik należy do wydania. Nie wymaga osobnego stanu Step Functions ani bazy zapisu użytkowników. API indeksuje wynik tylko w trybie szczegółowym. Szczegóły opisuje [kontrakt publikacji](publication.md#automatyczne-grupy-współobecności).

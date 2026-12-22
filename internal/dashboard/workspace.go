@@ -20,6 +20,10 @@ import (
 	"github.com/maciejpvp/aws-iot-sentinel/internal/release"
 )
 
+type recordWeek struct {
+	Start       string
+	From, Until int64
+}
 type phoneRef struct {
 	ID      string           `json:"phone_id"`
 	Profile string           `json:"profile"`
@@ -28,7 +32,8 @@ type phoneRef struct {
 }
 
 type Snapshot struct {
-	Files map[string]json.RawMessage `json:"-"`
+	Discovery *v1.Discovery              `json:"discovery_v1,omitempty"`
+	Files     map[string]json.RawMessage `json:"-"`
 
 	Devices map[string]demo.Device `json:"devices"`
 	View    population.View        `json:"view_v1"`
@@ -37,9 +42,16 @@ type Snapshot struct {
 func Decode(files map[string]json.RawMessage) (Snapshot, error) {
 	var m struct {
 		Population string `json:"population"`
+		Release    string `json:"release_id"`
+		Cutoff     int64  `json:"as_of_ms"`
+		Zone       string `json:"timezone"`
+		Version    int    `json:"schema_version"`
 	}
 	var doc Snapshot
 	if json.Unmarshal(files["manifest.json"], &m) != nil || json.Unmarshal(files[m.Population], &doc) != nil {
+		return doc, jobs.ErrInvalid
+	}
+	if d := doc.Discovery; d != nil && (m.Version != 3 || d.Version != 1 || d.Release != m.Release || d.Zone != m.Zone || d.Cutoff != m.Cutoff || len(doc.Devices) == 0) {
 		return doc, jobs.ErrInvalid
 	}
 	doc.Files = maps.Clone(files)
@@ -85,6 +97,8 @@ func (doc Snapshot) Handler(synthetic bool, src jobs.Source, pin string, raw []b
 	owners := map[string]string{}
 	refs := map[string]phoneRef{}
 	var activity population.Activity
+	var catalogIndex catalog
+	proof := map[string]v1.Encounter{}
 	if synthetic {
 		if m.Version != 3 || !demo.Trusted(m.Input, pin) {
 			return nil, errors.New("unrecognized synthetic input")
@@ -120,17 +134,24 @@ func (doc Snapshot) Handler(synthetic bool, src jobs.Source, pin string, raw []b
 			if person.ID == "" {
 				person.ID = id
 			}
-			if seen[person.ID] {
-				continue
-			}
-			seen[person.ID] = true
+
 			var events struct {
-				Visits []v1.Visit             `json:"visits"`
-				Trips  []population.Departure `json:"trips"`
+				Encounters []v1.Encounter         `json:"encounters"`
+				Visits     []v1.Visit             `json:"visits"`
+				Trips      []population.Departure `json:"trips"`
 			}
 			if json.Unmarshal(files[refs[id].Events], &events) != nil {
 				return nil, errors.New("invalid synthetic visits")
 			}
+			if doc.Discovery != nil {
+				for _, e := range events.Encounters {
+					proof[e.EncounterID] = e
+				}
+			}
+			if seen[person.ID] {
+				continue
+			}
+			seen[person.ID] = true
 			var profile struct {
 				Home struct {
 					ID     string `json:"place_id"`
@@ -146,6 +167,15 @@ func (doc Snapshot) Handler(synthetic bool, src jobs.Source, pin string, raw []b
 			}
 			residents = append(residents, population.Resident{Phone: id, Home: home, Person: person, Visits: events.Visits, Trips: events.Trips})
 		}
+		catalogIndex, err = indexDiscovery(doc.Discovery, devices, proof)
+		if err != nil {
+			return nil, err
+		}
+		if doc.Discovery != nil {
+			// Local simulations may share release_id. Bind deep links to the actual catalog.
+			catalogIndex.Release += "." + m.Hashes["population/hourly.json"]
+		}
+		mux.HandleFunc(routes["discovery"].Pattern(), catalogIndex.serve)
 		activity = population.NewActivity(residents, pois, doc.View.Start, doc.View.End, zone)
 		mux.HandleFunc(routes["activity"].Pattern(), func(w http.ResponseWriter, r *http.Request) {
 			var groups []population.ActivityQuery
@@ -245,6 +275,13 @@ func (doc Snapshot) Handler(synthetic bool, src jobs.Source, pin string, raw []b
 				result["companions"] = demo.Companions
 			}
 			result["places"] = places
+			if doc.Discovery != nil {
+				weeks := []recordWeek{}
+				for _, w := range doc.Discovery.Weeks {
+					weeks = append(weeks, recordWeek{w.Start, w.From, w.Until})
+				}
+				result["discovery"] = map[string]any{"weeks": weeks, "version": doc.Discovery.Version, "release": catalogIndex.Release}
+			}
 			result["activity"] = map[string]any{"segments": activity.Segments, "fields": population.ActivityFields, "weeks": activity.Weeks}
 			result["cohorts"] = population.Cohorts
 			result["manifest"] = files["manifest.json"]
@@ -259,12 +296,34 @@ func (doc Snapshot) Handler(synthetic bool, src jobs.Source, pin string, raw []b
 			return
 		}
 		for key, values := range q {
-			if !slices.Contains([]string{"from", "until", "movement", "region", "cohort", "origin", "place", "device", "cell"}, key) || key != "cell" && len(values) != 1 || slices.Contains(values, "") {
+			if !slices.Contains([]string{"from", "until", "movement", "region", "cohort", "origin", "place", "device", "cell", "discovery_id", "week", "release"}, key) || key != "cell" && len(values) != 1 || slices.Contains(values, "") {
 				http.Error(w, "invalid filter", 400)
 				return
 			}
 		}
 		f := population.Filter{Region: q.Get("region"), Movement: q.Get("movement")}
+		if q.Has("week") || q.Has("discovery_id") || q.Has("release") {
+			if !synthetic || catalogIndex.Release == "" {
+				http.NotFound(w, r)
+				return
+			}
+			if !q.Has("week") || !q.Has("discovery_id") {
+				http.Error(w, "incomplete group", 400)
+				return
+			}
+			group, ok := catalogIndex.Weeks[q.Get("week")].ByID[q.Get("discovery_id")]
+			if !ok || q.Has("release") && q.Get("release") != catalogIndex.Release {
+				http.NotFound(w, r)
+				return
+			}
+			f.Members = map[string]bool{}
+			for id, owner := range owners {
+				if slices.Contains(group.Members, owner) {
+					f.Members[id] = true
+				}
+			}
+			f.Discovered = true
+		}
 		f.Ages = ages
 		f.Owners = owners
 		f.Origin = q.Get("origin")
@@ -311,6 +370,13 @@ func (doc Snapshot) Handler(synthetic bool, src jobs.Source, pin string, raw []b
 			f.Cells = append(f.Cells, population.Location{X: x, Y: y})
 		}
 		result := doc.View.Analyze(f, zone)
+		if f.Discovered && f.Device == "" && f.Region == "" && f.Movement == "" && f.Origin == "" && f.Place == "" && !q.Has("cohort") && len(f.Cells) == 0 {
+			result.Routines, err = activity.Discovered(r.Context(), f.Members, f.From, f.Until, zone)
+			if err != nil {
+				http.Error(w, "analysis interrupted", 500)
+				return
+			}
+		}
 		if !synthetic {
 			for _, d := range result.Distribution {
 				for _, rows := range [][]population.Cluster{d.Cells, d.Clusters} {

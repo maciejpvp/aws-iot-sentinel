@@ -130,7 +130,11 @@ export function Metrics({ d }: Props) {
               </strong>
               {i === 3
                 ? '/ ' + d.series.length
-                : i === 0 && phones.length && !d.restricted && !Object.values(d.filter).some(Boolean)
+                : i === 0 &&
+                    phones.length &&
+                    !d.discovery.useGroup &&
+                    !d.restricted &&
+                    !Object.values(d.filter).some(Boolean)
                   ? '/ ' + phones.length
                   : ''}
               <small>{blocked ? 'Niedostępne' : period ? 'Cały okres' : boundary(s.HourMS)}</small>

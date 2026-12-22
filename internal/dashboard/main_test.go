@@ -60,6 +60,13 @@ func TestWorkspacePrivacy(t *testing.T) {
 	if hidden.Code != 404 {
 		t.Fatal("demographics enabled outside synthetic mode")
 	}
+	for _, path := range []string{"/api/v1/discovery?week=2026-03-02", "/api/v1/population?week=2026-03-02&discovery_id=g1"} {
+		res := httptest.NewRecorder()
+		api.ServeHTTP(res, httptest.NewRequest("GET", path, nil))
+		if res.Code != 404 {
+			t.Fatal("discovery accessible outside simulation")
+		}
+	}
 	const good = `{"field":"movement","op":"<>","value":"long"}`
 	const path = "/api/v1/groups?from=3600000&until=7200000"
 	for _, bad := range []string{

@@ -44,7 +44,8 @@ run "integrated" {
     condition = (
       local.limits.worker == { memory_mib = 8192, timeout_seconds = 3600 } &&
       local.limits.scan_bytes == 2147483648 &&
-      length(module.api[0].routes) == 8 && module.api[0].protected &&
+      length(module.api[0].routes) == 9 && module.api[0].protected &&
+      module.api[0].routes.discovery == "GET /api/v1/discovery" &&
       module.frontend[0].removable && module.auth[0].removable &&
       module.workflow[0].removable && module.ingestion[0].stream == local.name
     )

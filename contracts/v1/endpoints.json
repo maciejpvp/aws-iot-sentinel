@@ -41,6 +41,19 @@
       "aggregate"
     ]
   },
+  "discovery": {
+    "endpoint": "/api/v1/discovery",
+    "method": "GET",
+    "handler": "discovery",
+    "scopes": [
+      "sentinel/devices"
+    ],
+    "memory": 4096,
+    "timeout": 28,
+    "reads": [
+      "devices"
+    ]
+  },
   "activity": {
     "endpoint": "/api/v1/groups/activity",
     "method": "POST",

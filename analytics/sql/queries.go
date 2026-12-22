@@ -7,6 +7,6 @@ import "embed"
 var queries embed.FS
 
 func Order() []string {
-	return []string{"minutes", "hourly", "stays", "departures", "votes", "claims", "workplaces", "rhythm", "flows", "pair_day", "next_place", "activity", "metrics"}
+	return []string{"minutes", "coverage", "hourly", "stays", "departures", "votes", "claims", "workplaces", "rhythm", "flows", "pair_day", "next_place", "activity", "metrics"}
 }
 func Select(name string) ([]byte, error) { return queries.ReadFile(name + ".sql") }

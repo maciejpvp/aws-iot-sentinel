@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	v1 "github.com/maciejpvp/aws-iot-sentinel/contracts/v1"
 	"github.com/maciejpvp/aws-iot-sentinel/internal/adapters"
@@ -85,11 +87,76 @@ func TestSimulationHistory(t *testing.T) {
 		}
 	}
 	var w struct {
+		Discovery *struct {
+			Release string
+			Weeks   []recordWeek
+		}
 		Start, End int64
 		Devices    map[string]v1.Device
 		Places     map[string]population.POI
 	}
 	get("workspace", &w)
+	if w.Discovery != nil {
+		if len(w.Discovery.Weeks) != 12 || w.Discovery.Weeks[8].Until-w.Discovery.Weeks[8].From != 167*population.Hour {
+			t.Fatal("weekly alignment")
+		}
+		var groups, largest int
+		var sample *v1.Community
+		var week recordWeek
+		for _, window := range w.Discovery.Weeks {
+			var list v1.DiscoveryWeek
+			get("discovery?week="+window.Start, &list)
+			for _, g := range list.Groups {
+				groups++
+				largest = max(largest, len(g.Members))
+				sample = &g
+				week = window
+			}
+		}
+		if sample == nil {
+			t.Fatal("no group in reference simulation")
+		}
+		suffix := "?week=" + week.Start + "&release=" + w.Discovery.Release
+		var detail struct{ Proof map[string]v1.Encounter }
+		get("discovery"+suffix+"&group_id="+sample.ID, &detail)
+		if len(detail.Proof) == 0 {
+			t.Fatal("no proof")
+		}
+		for _, id := range sample.Members {
+			var tags v1.DiscoveryWeek
+			get("discovery"+suffix+"&person_id="+id, &tags)
+			if !slices.ContainsFunc(tags.Groups, func(g v1.Community) bool { return g.ID == sample.ID }) {
+				t.Fatal("missing tag")
+			}
+		}
+		var scoped population.Analysis
+		get("population"+suffix+"&discovery_id="+sample.ID+fmt.Sprintf("&from=%d&until=%d", week.From, week.Until), &scoped)
+		if scoped.Hours == 0 || scoped.Cases != 0 || len(sample.Members) < population.Minimum && scoped.Routines != nil {
+			t.Fatal("invalid group analysis")
+		}
+		for _, dist := range scoped.Distribution {
+			for phone := range dist.Movement {
+				if !slices.Contains(sample.Members, w.Devices[phone].Owner.ID) {
+					t.Fatal("foreign phone")
+				}
+			}
+		}
+		t.Logf("weekly groups=%d largest=%d", groups, largest)
+		for _, query := range []string{"discovery" + suffix, "discovery" + suffix + "&person_id=" + sample.Members[0], "population" + suffix + "&discovery_id=" + sample.ID + fmt.Sprintf("&from=%d&until=%d", week.From, week.Until)} {
+			var times []time.Duration
+			for range 20 {
+				start := time.Now()
+				res := httptest.NewRecorder()
+				api.ServeHTTP(res, httptest.NewRequest("GET", "/api/v1/"+query, nil))
+				if res.Code != 200 {
+					t.Fatal(res.Code)
+				}
+				times = append(times, time.Since(start))
+			}
+			slices.Sort(times)
+			t.Logf("%s p95=%s", strings.Split(query, "?")[0], times[18])
+		}
+	}
 	owners, roles := map[string]bool{}, map[string]bool{}
 	for _, d := range w.Devices {
 		owners[d.Owner.ID] = true

@@ -38,7 +38,10 @@ func TestEndpointRegistration(t *testing.T) {
 		if req.Pattern != e.Pattern() {
 			t.Fatalf("%s has no registered handler", name)
 		}
-		if e.Method == "GET" && name != "device" && (w.Code != 200 || !json.Valid(w.Body.Bytes())) {
+		if name == "discovery" && w.Code != 404 {
+			t.Fatal("legacy release exposed discovery")
+		}
+		if e.Method == "GET" && name != "device" && name != "discovery" && (w.Code != 200 || !json.Valid(w.Body.Bytes())) {
 			t.Fatal(name, w.Code)
 		}
 	}

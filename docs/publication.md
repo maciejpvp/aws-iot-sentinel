@@ -201,6 +201,17 @@ W **Profilach osób → Miejsca** wybierz postój z listy. **Historia** pokazuje
 - **Rytm** pokazuje liczbę różnych dni z dowolnym fragmentem postoju w danym dniu tygodnia lub godzinie. Pod wykresem średnia uwzględnia wszystkie daty z danym dniem tygodnia lub godziną w zakresie, również bez wizyty. Dobę i godziny wyznacza zegar Nowego Jorku. Powtórzona godzina zwiększa czas, ale liczy się jako jeden dzień. Nocna wizyta pozostaje jednym wpisem. Czas trafia do właściwych godzin, dni i tygodni bez wypełniania przerw.
 - Średnie godziny początku i końca liczymy kołowo, pomijając odpowiednio ucięte początki i końce. Średni czas wizyty jest sumą w zakresie podzieloną przez liczbę wizyt. Średnia dzienna uwzględnia każdą datę zakresu, także częściową. Od 7 dat wyświetlamy jej siedmiokrotność. **Dni** i **Tygodnie** pokazują faktyczne sumy, z podziałem tygodni w poniedziałek o północy.
 
+### Automatyczne grupy współobecności
+
+W zaufanej symulacji z rejestrem właścicieli publikacja v3 zawiera opcjonalny blok `discovery_v1` w `population/hourly.json`. [Kontrakt Go](../contracts/v1/discovery.go) przechowuje wersję, parametry, strefę, odcięcie i pełne tygodnie lokalne od poniedziałku. Każdy tydzień zawiera skład, indeksy krawędzi, odwołania do epizodów, liczniki odrzuceń i poprzedników. [Opis metody i przykład](discovered-groups.md) wyjaśniają progi oraz ciągłość. Ścieżka v2 i cache agregatów pomijają ten blok. Starsze wydania bez bloku zachowują kreator oraz dotychczasowe adresy. Zmiana znaczenia pól wymaga nowej wersji. Najpierw aktualizujemy czytnik.
+
+Przy uprawnieniach do szczegółów `workspace.discovery` ogłasza tygodnie, wersję metody i wartość `release` łączącą ID wydania ze skrótem pliku populacji. Klient przekazuje tę wartość bez modyfikacji. Przykładowe żądania dla danych syntetycznych
+
+- `GET /api/v1/discovery?week=2026-03-23` zwraca katalog. Pusty tydzień ma `Groups: []`.
+- Opcjonalne `person_id` zwraca tagi i historię profilu. Alternatywne `group_id` zwraca grupę z połączeniami, dowodami i historią. Wartości `edge_ids` wskazują klucze w `Connections`, a `Episodes` wskazuje wpisy w `Proof`.
+- `GET /api/v1/population` przyjmuje razem `discovery_id` i `week`. Oba endpointy obsługują parametr `release`. Nieznany tydzień, grupa, niewłaściwe wydanie lub niedostępna funkcja dają 404 w API dashboardu. Niepoprawne kombinacje parametrów dają 400. Brama AWS dodatkowo wymaga właściwego scope.
+- Otwórz **Grupy → Odkryte**, wybierz tydzień, a następnie grupę. **Filtruj dashboard** utrzymuje stały skład przy zmianie dat. Powrót przez tag otwiera tę samą kartę. W prognozach filtr jest wstrzymany. W symulacji widoki telefonów pokazują urządzenia wszystkich właścicieli, rutyny korzystają z jednego telefonu reprezentującego osobę zgodnie z konwencją raportu aktywności. Rutyny dla mniej niż 10 osób i małych dopełnień są ukryte. Współobecność nie dowodzi znajomości ani jednoczesnego spotkania wszystkich członków.
+
 ### Grupy, kreator i porównanie
 
 #### Statystyki i mapa grupy

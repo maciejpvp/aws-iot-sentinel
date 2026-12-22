@@ -75,6 +75,32 @@ func (a Activity) Overview(ctx context.Context, view View, q ActivityQuery, cell
 		ids = selected
 	}
 	phones := map[string]bool{}
+	for _, i := range ids {
+		phones[a.residents[i].Phone] = true
+	}
+	routines, err := a.routines(ctx, ids, from, until, zone)
+	if err != nil {
+		return nil, err
+	}
+	result := view.Analyze(Filter{Members: phones, From: from, Until: until}, zone)
+	result.Routines = routines
+	return &result, nil
+}
+
+func (a Activity) Discovered(ctx context.Context, members map[string]bool, from, until int64, zone *time.Location) (*Routines, error) {
+	var ids []int
+	for i, r := range a.residents {
+		if members[r.Phone] {
+			ids = append(ids, i)
+		}
+	}
+	if len(ids) < Minimum || small(len(a.residents)-len(ids)) {
+		return nil, nil
+	}
+	return a.routines(ctx, ids, from, until, zone)
+}
+
+func (a Activity) routines(ctx context.Context, ids []int, from, until int64, zone *time.Location) (*Routines, error) {
 	var trips, visits, stops, minutes, distance, duration, routes, exit, workday, weekend, arrival mean
 	var starts [24]mean
 	var days [7]mean
@@ -84,7 +110,6 @@ func (a Activity) Overview(ctx context.Context, view View, q ActivityQuery, cell
 			return nil, err
 		}
 		p := a.residents[i]
-		phones[p.Phone] = true
 		var dwell, km, travel mean
 		places, seen := map[string]bool{}, map[string]bool{}
 		for _, v := range p.Visits {
@@ -215,7 +240,5 @@ func (a Activity) Overview(ctx context.Context, view View, q ActivityQuery, cell
 	for j, m := range days {
 		r.ByDay[j] = perPerson(m)
 	}
-	result := view.Analyze(Filter{Members: phones, From: from, Until: until}, zone)
-	result.Routines = r
-	return &result, nil
+	return r, nil
 }

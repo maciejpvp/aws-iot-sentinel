@@ -156,3 +156,16 @@ Wynik testu z AWS Emulator nie zwalnia z powyższych kontroli w środowisku dev.
 W **Grupy → Populacja** otwórz statystyki 18–44 z katalogu i z przeglądu. Sprawdź mapę bez indywidualnych śladów, ranking, powiększenie, powrót i przejście z rejonu do postojów. Wybierz **Porównaj** z 45+, sprawdź domyślny zestaw oraz ograniczenie do Central Park, wyjazdów z domu i powtarzalnych przejazdów. Zamień grupy, odśwież adres i sprawdź ten sam rejon. Przy różnej liczebności porównaj częstości na 100 osób. Sprawdź luki w obu szeregach ruchu i obsługę małego dopełnienia. W raporcie OSM sprawdź parki i poranki, miary tygodniowe, porównanie pracy biurowej i zdalnej oraz brak możliwości połączenia wieku z narodowością. Przy porankach lub parkach dodaj warunek. Sprawdź blokadę raportu bez zmiany miary. Wybierz zgodną miarę i sprawdź podgląd SQL. Oś tygodniowa nie powinna pokazywać odtwarzania. Wybierz całe wydanie i kliknij tydzień. Zmień tryb na urządzenia i wróć do populacji. Testy `internal/population` obejmują stałe tygodnie z przejściem czasu, poranki, filtr bez dopełnienia, minimalną liczebność i ponowne zapytania. Testy dashboardu obejmują mianowniki i dobór porównywalnych grup. Test historii sprawdza także liczebności właścicieli, widoczne klasy obu raportów, statystyki grup wieku, obecność danych Central Park i brak identyfikatorów na mapie grupy.
 
 Po [odtworzeniu 90 dni](population.md) polecenie `SENTINEL_HISTORY_TEST="out/$(cat out/active)" go test -count=1 -run TestSimulationHistory -v ./internal/dashboard` sprawdza realne wydanie z domyślnym ziarnem i 100 osobami. Obejmuje 2159 godzin z przejściem na czas letni, zgodność rozkładów i liczności, zajęcia właścicieli, wiele telefonów, grupę wieku, miejsca, przepływy, anomalie, ocenę tygodnia i profil z GPS. Zwykłe `make test` pomija duży eksport. Mała próba w `internal/simulator` sprawdza deterministyczność, wyłączność Raw, zmienioną zawartość rejestru, zmianę czasu, opóźnienie, kolejność i deduplikację w Clean.
+
+## Automatyczne grupy osób
+
+`make test` sprawdza między innymi wspólny wierzchołek i krawędź trójkątów, dwa telefony, odrzucenie tłumu, przerwę pokrycia, zmianę czasu, podział, połączenie, błędne referencje i brak dostępu w agregacie. `make test-dashboard` sprawdza przypięcie składu i ukrywanie małych różnic. `make test-local` pokrywa zgodność starszego scenariusza bez rejestru. Po [odtworzeniu historii](population.md) uruchom z katalogu repozytorium
+
+```sh
+SENTINEL_DISCOVERY_LAKE=out/lake go test -count=1 -run TestCoverageHistory -v ./internal/discovery
+SENTINEL_HISTORY_TEST="out/$(cat out/active)" go test -count=1 -run TestSimulationHistory -v ./internal/dashboard
+```
+
+Pierwszy test porównuje pokrycie z Trino dla par z jednym telefonem na osobę i powtarza odkrywanie bez odrzucania tłumu. Drugi czyta wydanie, zapisuje i wczytuje cache oraz sprawdza API. Dla wydań z blokiem grup sprawdza także tagi, dowody, brak obcych telefonów i czas odpowiedzi.
+
+W przeglądarce otwórz `/groups/discovered/list?week=2026-03-23`. Sprawdź profil, powrót z tagu, epizod na mapie, Wstecz, przejście przez wszystkie widoki po włączeniu filtra oraz odpięcie. Otwórz link w drugiej sesji. Zmień `release` w adresie i sprawdź komunikat. Dla domyślnego ziarna tydzień od 16 marca pozostaje pusty.

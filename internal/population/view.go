@@ -150,6 +150,7 @@ func (b *Builder) Finish() View {
 }
 
 type Filter struct {
+	Discovered               bool
 	Members                  map[string]bool
 	Cohort                   Cohort
 	Place, Device            string
@@ -213,9 +214,9 @@ func (v View) Analyze(f Filter, zone *time.Location) Analysis {
 	byRegion := map[string]map[string]bool{}
 	routes := map[Flow]int{}
 	hourly := map[int64]map[Flow]int{}
-	private := f.Cohort.MinAge > 0 || f.Members != nil
+	private := f.Cohort.MinAge > 0 || f.Members != nil && !f.Discovered
 	rows := map[int64][]*PopulationGroup{}
-	filterMembers := private || f.Device != "" || f.Place != "" || f.Origin != ""
+	filterMembers := private || f.Discovered || f.Device != "" || f.Place != "" || f.Origin != ""
 	hours := int((v.End - v.Start) / Hour)
 	a.Series = make([]Sample, 0, hours)
 	a.Distribution = make([]Distribution, 0, hours)
@@ -369,6 +370,14 @@ func (v View) Analyze(f Filter, zone *time.Location) Analysis {
 		s := bins[h]
 		if s == nil || f.Device != "" && s.Total == 0 {
 			a.Series = append(a.Series, Sample{HourMS: h, Total: -1})
+			continue
+		}
+		// A retrospective membership must not enter a historical forecast.
+		if f.Discovered {
+			if score {
+				a.Hours += s.Total
+			}
+			a.Series = append(a.Series, *s)
 			continue
 		}
 		t := time.UnixMilli(h).In(zone)

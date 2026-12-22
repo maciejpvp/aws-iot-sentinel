@@ -22,6 +22,7 @@ import (
 	"github.com/maciejpvp/aws-iot-sentinel/configs"
 	v1 "github.com/maciejpvp/aws-iot-sentinel/contracts/v1"
 	"github.com/maciejpvp/aws-iot-sentinel/internal/demo"
+	"github.com/maciejpvp/aws-iot-sentinel/internal/discovery"
 	"github.com/maciejpvp/aws-iot-sentinel/internal/jobs"
 	"github.com/maciejpvp/aws-iot-sentinel/internal/mobility"
 	"github.com/maciejpvp/aws-iot-sentinel/internal/population"
@@ -173,7 +174,41 @@ func (p Publisher) Run(ctx context.Context, key, date string, basemap []byte) (s
 		return "", err
 	}
 	builder.Start = begin.UnixMilli()
-	phones, err := e.phones(ctx, tables, &builder)
+	data, err = read(ctx, e.Source, "features/encounters/part.parquet")
+	if err != nil {
+		return "", err
+	}
+	episodes, err := parquet.Read[v1.Encounter](bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		return "", err
+	}
+	// Release the coverage masks before materializing the GPS history.
+	var catalog *v1.Discovery
+	if devices != nil {
+		f, err := e.Source.Open(ctx, "sql/coverage.jsonl")
+		if err != nil {
+			return "", err
+		}
+		defer f.Close()
+		var rows []discovery.Coverage
+		dec := json.NewDecoder(f)
+		for {
+			var row discovery.Coverage
+			err := dec.Decode(&row)
+			if err == io.EOF {
+				break
+			}
+			if err != nil {
+				return "", err
+			}
+			rows = append(rows, row)
+		}
+		catalog, err = discovery.Build(ctx, v1.Discovery{Rules: configs.Discovery(), Release: m.ReleaseID, Cutoff: day.CutoffMS}, begin, day.End, devices, rows, episodes)
+		if err != nil {
+			return "", err
+		}
+	}
+	phones, err := e.phones(ctx, tables, &builder, episodes)
 	if err != nil {
 		return "", err
 	}
@@ -185,6 +220,7 @@ func (p Publisher) Run(ctx context.Context, key, date string, basemap []byte) (s
 			}
 		}
 		doc["devices"] = devices
+		doc["discovery_v1"] = catalog
 	}
 	if err = e.save(ctx, "population/hourly.json", doc); err != nil {
 		return "", err
@@ -277,15 +313,7 @@ func selectPhone(rows []record, id string) []record {
 	return result
 }
 
-func (e edition) phones(ctx context.Context, tables map[string][]record, builder *population.Builder) ([]record, error) {
-	data, err := read(ctx, e.Source, "features/encounters/part.parquet")
-	if err != nil {
-		return nil, err
-	}
-	episodes, err := parquet.Read[v1.Encounter](bytes.NewReader(data), int64(len(data)))
-	if err != nil {
-		return nil, err
-	}
+func (e edition) phones(ctx context.Context, tables map[string][]record, builder *population.Builder, episodes []v1.Encounter) ([]record, error) {
 	days := map[string][]record{}
 	points := map[string][]GPSPoint{}
 	var date int64

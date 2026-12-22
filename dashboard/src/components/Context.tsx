@@ -1,3 +1,4 @@
+import { DiscoveryScope } from '../views/Discovery'
 import { Popover } from 'radix-ui'
 import { axes } from '../lib/activity'
 import { SlidersHorizontal, GitCompare } from 'lucide-react'
@@ -243,6 +244,7 @@ export function Scope({ d }: { d: Dashboard }) {
   return (
     <div className="pagehead">
       <RangePicker d={d} />
+      <DiscoveryScope d={d} />
       {(d.view === 'overview' || d.groups.active) && (
         <Combobox
           aria-label="Grupa"
