@@ -1,6 +1,6 @@
 # Plan implementacji · aws-iot-sentinel
 
-[Projekt](../README.md) · [Zasady kodu](engineering.md) · [Testy](testing.md) · [Usuwanie dev](terraform.md#usuwanie-dev)
+[Projekt](../README.md) · [Zasady kodu](engineering.md) · [Testy](testing.md) · [Usuwanie dev](terraform.md#usuwanie-dev) · [10 eksperymentów Cloud Architecta](cloud-architect.md)
 
 Na razie budujemy tylko **dev**. Każda faza ma sprawdzalny wynik. Od pierwszego wdrożenia na AWS częścią odbioru jest cykl **deploy → test → destroy → kontrola pozostałości**. Wszystkie dane stosu dev są tymczasowe.
 
