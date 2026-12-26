@@ -110,7 +110,7 @@ func checkStorage(t *testing.T, ctx context.Context, store interface {
 			var conflict v1.Conflict
 			quarantined := read(t, ctx, store, "control/r01/conflict/a01/quarantine.json")
 			want := []v1.RecordRef{{Object: 0, Line: 3}, {Object: 1, Line: 1}}
-			if err := json.Unmarshal(quarantined, &conflict); err != nil || conflict.SchemaVersion != 1 ||
+			if err := json.Unmarshal(quarantined, &conflict); err != nil || conflict.SchemaVersion != 1 || conflict.Reason != "CONFLICT" ||
 				conflict.InputSHA256 != result.InputSHA256 || !slices.Equal(conflict.Records, want) {
 				t.Fatal("wrong quarantine references")
 			}

@@ -1,5 +1,9 @@
 import { dashboardPath } from '../routes'
+import { ReleaseGuard } from './consistency'
 
+export const release = new ReleaseGuard()
+const retryKey = 'sentinel.releaseRetry'
+let refreshing = false
 let token = ''
 const encode = (data: Uint8Array) =>
   btoa(String.fromCharCode(...data)).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '')
@@ -34,6 +38,8 @@ export async function authenticate() {
     if (!res.ok) throw Error('Token exchange failed')
     token = (await res.json()).access_token
     if (!token) throw Error('Missing access token')
+    refreshing = sessionStorage.getItem(retryKey) === '1'
+    sessionStorage.removeItem(retryKey)
     return
   }
   const state = crypto.randomUUID()
@@ -55,5 +61,17 @@ export async function apiFetch(path: string, init: RequestInit) {
   const headers = new Headers(init.headers)
   if (token) headers.set('Authorization', 'Bearer ' + token)
   // Let the user retry explicitly. A persistent 401 must not restart OAuth in a loop.
-  return fetch(path, { ...init, headers, redirect: 'error' })
+  if (refreshing) headers.set('X-Refresh-Release', '1')
+  const response = await fetch(path, { ...init, headers, redirect: 'error' })
+  if (token && (response.ok || response.headers.has('X-Release-ID'))) {
+    init.signal?.throwIfAborted()
+    const stale = release.stale
+    release.check(response.headers, () => {
+      if (refreshing) return
+      sessionStorage.setItem(retryKey, '1')
+      location.reload()
+    })
+    if (!stale && release.stale) window.dispatchEvent(new Event('release-stale'))
+  }
+  return response
 }

@@ -9,7 +9,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/aws/aws-lambda-go/events"
 
@@ -22,7 +24,10 @@ type api struct {
 	endpoint v1.Endpoint
 	store    adapters.S3
 	poi      []byte
-	prefix   string
+	active   v1.Active
+	checked  time.Time
+	now      func() time.Time
+	ttl      time.Duration
 	details  bool
 	cached   http.Handler
 }
@@ -55,10 +60,30 @@ func (a *api) handle(ctx context.Context, r events.APIGatewayV2HTTPRequest) (eve
 	if err != nil || req.URL.IsAbs() || req.URL.Path != r.RawPath {
 		return fail(400)
 	}
-	active, _, err := a.store.Active(ctx)
-	if err != nil {
-		return fail(503)
+	now := a.now()
+	aggregate := !details && (a.endpoint.Handler == "workspace" || a.endpoint.Handler == "population" || a.endpoint.Handler == "groups")
+	age := now.Sub(a.checked)
+	usable := aggregate && a.cached != nil && !a.details && age >= 0 && age < 5*time.Minute
+	active := a.active
+	stale := false
+	if !usable || age >= a.ttl || r.Headers["x-refresh-release"] == "1" {
+		current, _, err := a.store.Active(ctx)
+		if err != nil {
+			if !adapters.TransientRead(err) {
+				a.cached = nil
+				return fail(503)
+			}
+			if !usable || a.now().Sub(a.checked) >= 5*time.Minute {
+				return fail(503)
+			}
+			stale = true
+		} else {
+			active = current
+			a.checked = now
+		}
 	}
+	headers["X-Release-ID"] = active.Prefix
+	headers["X-Release-Stale"] = strconv.FormatBool(stale)
 	if a.endpoint.Handler == "active" {
 		if r.RawQueryString != "" || r.RawPath != a.endpoint.Endpoint {
 			return fail(400)
@@ -70,7 +95,8 @@ func (a *api) handle(ctx context.Context, r events.APIGatewayV2HTTPRequest) (eve
 	if !details && a.endpoint.Scopes[0] == "sentinel/devices" {
 		return fail(403)
 	}
-	if a.prefix != active.Prefix || a.details != details || a.cached == nil {
+	if a.active != active || a.details != details || a.cached == nil {
+		a.cached = nil
 		src := a.store
 		src.Prefix = active.Prefix
 		doc, err := dashboard.Read(ctx, src, details)
@@ -81,7 +107,7 @@ func (a *api) handle(ctx context.Context, r events.APIGatewayV2HTTPRequest) (eve
 		if err != nil {
 			return fail(503)
 		}
-		a.cached, a.prefix, a.details = h, active.Prefix, details
+		a.cached, a.active, a.details = h, active, details
 	}
 	w := httptest.NewRecorder()
 	a.cached.ServeHTTP(w, req)

@@ -2,6 +2,7 @@ package jobs_test
 
 import (
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -180,5 +181,29 @@ func TestFreezeGuards(t *testing.T) {
 	clean := jobs.CleanJob{Input: s, Output: s, Rules: configs.Baseline(), Shards: 1}
 	if _, err = clean.Run(t.Context(), p.Job); !errors.Is(err, jobs.ErrInvalid) {
 		t.Fatal("accepted changed raw", err)
+	}
+}
+
+func TestFreezePreservesRejections(t *testing.T) {
+	s := newMQTT(t)
+	s.deliver(t, 1)
+	key := s.objects[0].Key
+	data, err := s.Root.ReadFile(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Root.WriteFile(key, append(data, "bad\n"...), 0600); err != nil {
+		t.Fatal(err)
+	}
+	p := s.prepare(t, 15, "partial")
+	clean := jobs.CleanJob{Input: s, Output: s, Rules: configs.Baseline(), Shards: 1}
+	m, err := clean.Run(t.Context(), p.Job)
+	if err != nil || m.RawRows != 2 || m.CleanRows != 1 || m.Rejected != 1 {
+		t.Fatal("unexpected clipped balance", err)
+	}
+	report, err := s.Root.ReadFile("control/mqtt/" + p.IDs.Release + "/prepare/validation/0-3/quarantine.json")
+	var q v1.Quarantine
+	if err != nil || json.Unmarshal(report, &q) != nil || len(q.Records) != 1 || q.Records[0].Line != 3 {
+		t.Fatal("lost original line number", err)
 	}
 }

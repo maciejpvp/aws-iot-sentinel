@@ -51,31 +51,33 @@ Każdy krok ma osobne pole na wynik lokalny i odbiór w AWS. Możesz rozwijać k
 - [x] **Lokalnie** — [puste okno, duplikat, późna dostawa i porównanie 15 oraz 60 minut](aws-refactor.md#automatyczny-start-i-zamrożenie-wejścia).
 - [ ] **AWS dev** — uruchom [test MQTT](dev.md#wariant-z-mqtt) od publikacji do wyniku godzinowego Atheny. Osobno potwierdź wywołanie przez Scheduler, pominięcie niezmienionego wejścia i sprzątanie.
 
-### 4. Kontrola napływu pracy i współbieżności
-
-**Pytanie.** Co się dzieje, gdy nowe wydania pojawiają się szybciej, niż Batch je kończy?
-
-- Przy obecnym limicie 1 vCPU ustal, co zrobić z kolejnym oknem podczas aktywnego przebiegu. Dla automatycznych odświeżeń scal zaległe okna z zachowaniem wszystkich obiektów. Oddziel ręczne korekty.
-- Ogranicz liczbę równoległych operacji S3 w workerze. Zachowaj deterministyczny wynik, ograniczenie pamięci i anulowanie pracy po błędzie.
-- Porównaj [limity API](../infra/modules/api/main.tf) dla lekkich i ciężkich tras. Dla 429 i przejściowych 503 ogranicz liczbę prób klienta. Zmierz, ile dodatkowych żądań powodują ponowienia.
-
-**Koszt i złożoność.** Minimalny koszt, średnia złożoność. Mniejsza współbieżność chroni zależności kosztem dłuższego oczekiwania.
-
-- [ ] **Lokalnie** — spowolnij adapter S3. Sprawdź limit aktywnych operacji, kompletność danych i zgodność z przebiegiem sekwencyjnym.
-- [ ] **AWS dev** — uruchom nakładające się okna i krótki skok ruchu API. Porównaj kolejkę, p95, 429 i 5xx.
-
-### 5. Pojemność AWS Batch i dwie strefy dostępności
+### 4. Skalowanie AWS Batch na Fargate i dwie strefy dostępności
 
 **Pytanie.** Co poprawia druga podsieć, a co dodatkowe vCPU?
 
-- W [module compute](../infra/modules/compute/main.tf) sparametryzuj listę podsieci i limit vCPU środowiska. Zachowaj tani wariant domyślny. Sprawdź wspólny VPC, strefy, dostępne adresy i trasę do wymaganych usług.
-- Porównaj kolejno 1 AZ / 1 vCPU, 2 AZ / 1 vCPU i 2 AZ / 4 vCPU przy identycznych zadaniach. Osobno zmierz kolejkę, start kontenera i czas pracy.
+- W [module compute](../infra/modules/compute/main.tf) sparametryzuj listę podsieci i limit vCPU środowiska. Zachowaj domyślny limit 1 vCPU w dev, żeby ograniczyć koszty. Sprawdź wspólny VPC, strefy, dostępne adresy i trasę do wymaganych usług.
+- Porównaj kolejno 1 AZ / 1 vCPU, 2 AZ / 1 vCPU i 2 AZ / 4 vCPU przy tej samej kolejce niezależnych zadań. Zmierz liczbę równocześnie pracujących workerów i czas opróżnienia kolejki. Osobno zmierz kolejkę, start kontenera i czas pracy.
 - Sprawdź start nowego zadania w drugiej strefie. Przerwany kontener wymaga odzyskania z kroku 2.
 
 **Koszt i złożoność.** Niski koszt krótkiego testu, niska złożoność przy dostępnych podsieciach. Większy limit pozwala równolegle obsłużyć więcej zadań. Pojedynczy worker nadal żąda 1 vCPU.
 
 - [ ] **Lokalnie** — testami planu potwierdź wariant domyślny oraz odrzucenie błędnego VPC i dwóch podsieci tej samej AZ w wariancie Multi-AZ.
 - [ ] **AWS dev** — potwierdź uruchomienie w każdej podsieci i porównaj przepustowość bez zakłócania współdzielonej sieci.
+
+### 5. Kontrola współbieżności i ochrona przed przeciążeniem
+
+**Pytanie.** Gdzie pojawia się wąskie gardło, gdy Batch uruchamia więcej workerów?
+
+- Przy limitach 1 i 4 vCPU z kroku 4 uruchom nakładające się wydania. Sprawdź, czy [warunkowa aktywacja](../internal/adapters/active.go) chroni nowsze wydanie, gdy starsze kończy się później. Zmierz koszt pracy zakończonej konfliktem publikacji.
+- Ogranicz liczbę równoległych operacji S3 w workerze. Zachowaj deterministyczny wynik, ograniczenie pamięci i anulowanie pracy po błędzie.
+- Porównaj [limity API](../infra/modules/api/main.tf) dla lekkich i ciężkich tras. Dla 429 i przejściowych 503 ogranicz liczbę prób klienta. Zmierz, ile dodatkowych żądań powodują ponowienia.
+
+**Scalanie okien odłóż.** Rozważ je dopiero, gdy przy docelowej przepustowości zaległości regularnie powodują przekroczenie celu świeżości z kroku 1 lub koszt powtarzanych analiz przekracza budżet. Scalaj wtedy wyłącznie automatyczne odświeżenia, zachowując wszystkie obiekty wejściowe. Ręczne korekty obsługuj osobno.
+
+**Koszt i złożoność.** Średnia złożoność. Mniejsza współbieżność chroni zależności kosztem dłuższego oczekiwania.
+
+- [ ] **Lokalnie** — spowolnij adapter S3. Sprawdź limit aktywnych operacji, kompletność danych i zgodność z przebiegiem sekwencyjnym.
+- [ ] **AWS dev** — porównaj czas oczekiwania w kolejce, wiek aktywnego wydania, liczbę konfliktów i koszt analiz dla obu limitów. Przy krótkim skoku ruchu API porównaj p95, 429 i 5xx.
 
 ## III. Odporność i spójność
 
@@ -89,7 +91,7 @@ Każdy krok ma osobne pole na wynik lokalny i odbiór w AWS. Możesz rozwijać k
 
 **Koszt i złożoność.** Minimalny koszt S3, średnia złożoność. Częściowa akceptacja pozwala kontynuować analizę, ale wymaga jawnego raportowania pokrycia.
 
-- [ ] **Lokalnie** — sprawdź duplikat, wadliwy rekord i konflikt. Dwukrotny replay tej samej korekty ma dać ten sam wynik.
+- [x] **Lokalnie** — [bilans, kwarantanna, konflikt i dwukrotny replay korekty](pipeline.md#kwarantanna-i-korekta).
 - [ ] **AWS dev** — odtwórz kontrolowany błąd dostawy z prefiksu błędów i uzgodnij bilans z Clean.
 
 ### 7. Dostępność API przy awarii i spójność pamięci podręcznej
@@ -102,7 +104,7 @@ Każdy krok ma osobne pole na wynik lokalny i odbiór w AWS. Możesz rozwijać k
 
 **Koszt i złożoność.** Minimalny koszt, średnia złożoność. Lokalny cache ogranicza odczyty S3, ale każda instancja Lambda ma własną kopię.
 
-- [ ] **Lokalnie** — sprawdź granicę TTL, zmianę roli, wygaśnięcie fallbacku i przełączenie wydania między żądaniami.
+- [x] **Lokalnie** — [granice TTL i fallbacku, zmiana roli oraz przełączenie wydania](aws-refactor.md#spójność-odczytów-api).
 - [ ] **AWS dev** — porównaj zimne i ciepłe wywołania, liczbę odczytów S3 oraz odsetek odpowiedzi ze starszej wersji.
 
 ### 8. Kontrolowane awarie całego przepływu

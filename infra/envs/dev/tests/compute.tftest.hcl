@@ -64,6 +64,8 @@ run "bounded_temporary_worker" {
     condition = (
       jsondecode(aws_iam_role_policy.analytics[0].policy).Statement[2].Condition.StringLike["s3:prefix"] == ["work/*/sql/*", "control/*/*/clean.json"] &&
       !strcontains(aws_iam_role_policy.execution.policy, "s3:") &&
+      strcontains(aws_iam_role_policy.task.policy, "/control/*/*/*/quarantine.json") &&
+      !strcontains(aws_iam_role_policy.task.policy, "/errors/") &&
       !strcontains(aws_iam_role_policy.task.policy, "truth") &&
       !strcontains(aws_iam_role_policy.task.policy, "results") &&
       !strcontains(jsonencode(jsondecode(aws_iam_role_policy.task.policy).Statement[1]), "/raw/") &&

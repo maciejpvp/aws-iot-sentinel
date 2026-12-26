@@ -18,7 +18,7 @@ Przy `application=true` otwórz dashboard CloudWatch o nazwie stosu. Wspólny te
 | Zakończenie workflow błędem lub timeoutem | powiadomienie w ciągu 5 minut od zakończenia | dwa alarmy, każdy po 1 zdarzeniu w minucie |
 | Czekanie na Batch | ≤ 300 s od wejścia w stan do startu workera, w tym start kontenera | każde uruchomione zadanie |
 | Czas etapów | Prepare i Activate ≤ 45 s każdy, Clean, Features i Export ≤ 55 min każdy (E2E 14 min), Analytics ≤ 60 min (E2E 15 min) | każda próba |
-| Bilans Clean | Raw − Clean − duplikaty = 0, niska dokładność jest podzbiorem Clean | każde zatwierdzenie |
+| Bilans Clean | Raw − Clean − odrzucone − duplikaty = 0, niska dokładność jest podzbiorem Clean | każde zatwierdzenie |
 | Wiek aktywnego wydania | < 30 min na koniec oczekiwanego okna | raz dziennie o HH:30 UTC, tylko po włączeniu |
 | Błędy HTTP i p95 czasu odpowiedzi | 0 odpowiedzi 5xx i 0 nieoczekiwanych 4xx w teście poprawnych żądań, p95 ≤ 2 s | 5 min z ruchem, łącznie dla API |
 

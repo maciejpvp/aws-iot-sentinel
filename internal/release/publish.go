@@ -235,7 +235,7 @@ func (p Publisher) Run(ctx context.Context, key, date string, basemap []byte) (s
 	}
 	manifest := record{"schema_version": 3, "rules_version": m.RulesVersion, "timezone": p.Rules.Timezone, "input_sha256": m.InputSHA256,
 		"basemap": "district.geojson", "attribution": "© OpenStreetMap contributors", "population": "population/hourly.json", "predictions": "predictions/index.json",
-		"clean_rows": m.CleanRows, "raw_rows": m.RawRows, "from_local_date": m.FromLocalDate, "sha256": e.hashes,
+		"clean_rows": m.CleanRows, "raw_rows": m.RawRows, "rejected": m.Rejected, "duplicates": m.Duplicates, "from_local_date": m.FromLocalDate, "sha256": e.hashes,
 		"days": []record{{"local_date": date, "as_of_ms": day.CutoffMS, "city": city, "phones": phones}}}
 	if err = e.save(ctx, "manifest.json", manifest); err != nil {
 		return "", err

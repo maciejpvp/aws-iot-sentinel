@@ -114,9 +114,21 @@ W fazie 2 [opis zadania](../testdata/control/r01/duplicate-job.json) łączy man
 }
 ```
 
-Konsument czyta wyłącznie pliki wskazane w zatwierdzonym manifeście etapu. Worker zapisuje go po sprawdzeniu sum wejściowych, bilansu `raw_rows = clean_rows + duplicates` i oczekiwań. Nieudana próba może zostawić pliki w swoim prefiksie. Wznowienie korzysta z nowego `attempt_id`. Pełna publikacja wydania i przełączenie aktywnego wskaźnika pozostają zadaniami późniejszych faz.
+Konsument czyta wyłącznie pliki wskazane w zatwierdzonym manifeście etapu. Worker zapisuje go po sprawdzeniu sum wejściowych, bilansu `raw_rows = clean_rows + duplicates + rejected` i oczekiwań. Nieudana próba może zostawić pliki w swoim prefiksie. Wznowienie korzysta z nowego `attempt_id`. Pełna publikacja wydania i przełączenie aktywnego wskaźnika pozostają zadaniami późniejszych faz.
+
+### Kwarantanna i korekta
+
+**Hipoteza.** Gdy granice wierszy i suma obiektu są pewne, błąd dekodowania pojedynczej pozycji pozwala zachować pozostałe pomiary. [Test Clean](../tests/integration/boundaries_test.go) dał 5 wierszy Raw, 3 Clean, 1 duplikat i 1 odrzucenie. Oba uruchomienia korekty zwróciły ten sam manifest i partycje. Jeśli odbiorca wymaga pełnego pokrycia, ustaw `expected` dla telefonów i sprawdź liczby unikalnych pomiarów.
+
+- Błędy dostawy trafiają do `errors/iot/` lub `errors/firehose/`. Rozliczaj je oddzielnie do chwili dostarczenia poprawionych danych do Raw. Operator zachowuje klucz błędu w raporcie próby. Worker nie czyta tych prefiksów.
+- Clean zapisuje do 4096 odwołań na plik w `control/<run>/<release>/<attempt>/validation/<indeks>-<pierwsza_linia>/quarantine.json`. Przykładowe pola to `"reason":"INVALID_POSITION","records":[{"object_index":1,"line":1}]`. Raport zawiera też wersję 1 i SHA-256 manifestu wejścia. Dla zamrożonego MQTT liczymy poprawne pozycje w oknie i wszystkie niedekodowalne wiersze z wybranych obiektów. Numery linii dotyczą oryginału.
+- Prywatny, szyfrowany bucket danych dev wygasza Raw, manifesty i raporty po dwóch dniach. Sprzątanie stosu może usunąć je wcześniej. Brak poprawnych pomiarów, błąd zapisu raportu, pusty obiekt, naruszenie formatu linii, pomiar po dostawie i błąd sumy blokują zatwierdzenie.
 
 Przy pierwszym konflikcie worker zatrzymuje przetwarzanie. W przykładzie `control/r01/conflict/a01/quarantine.json` pole `records` zawiera `[{"object_index":0,"line":3},{"object_index":1,"line":1}]`. Indeksy obiektów liczymy od zera w manifeście wskazanym przez `input_sha256`, a numery wierszy od jednego. Surowe pozycje pozostają w Raw. Niezgodny schemat, zakres lub suma wejścia daje INVALID, a niezgodność oczekiwanej liczby pomiarów daje INCOMPLETE. Każdy z tych błędów blokuje zatwierdzenie.
+
+**Replay.** Zapisz poprawiony NDJSON pod nowym kluczem Raw z rzeczywistym czasem dostępności. Przygotuj pełną listę obiektów po korekcie, zastępując wadliwy obiekt i zachowując pozostałe. W nowym manifeście v1 dodaj np. `"correction_of":{"manifest":"control/r01/partial.json","sha256":"<64 cyfry szesnastkowe SHA-256 oryginału>"}`. Clean sprawdza skrót, run_id, strefę i niezmienność ponownie użytych wpisów. Podaj nowy klucz manifestu i nowy release_id w osobnym zadaniu. Dla okna MQTT zachowaj ścieżkę `control/mqtt/frozen/<nowe_wydanie>/input.json`. Uruchom [ten sam Clean z wznowieniem](aws-refactor.md#odzyskiwanie-wykonania). Nie zmieniaj poprzednich plików.
+
+Pola `correction_of` i `rejected` są opcjonalne w v1. Brak licznika oznacza zero, a stary raport bez `reason` oznacza `CONFLICT`. Wdróż czytniki przed producentami ze względu na ścisłe dekodowanie JSON.
 
 ### Rejestracja zatwierdzonej próby w Glue
 

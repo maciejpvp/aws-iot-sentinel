@@ -39,9 +39,9 @@ resource "aws_cloudwatch_dashboard" "release" {
           query = <<-QUERY
             SOURCE '${var.application.worker_log}'
             | filter ispresent(raw)
-            | fields raw - clean - duplicates as delta
+            | fields raw - clean - rejected - duplicates as delta
             | sort @timestamp desc
-            | display run_id, release_id, attempt_id, raw, clean, duplicates, delta, low_accuracy
+            | display run_id, release_id, attempt_id, raw, clean, rejected, duplicates, delta, low_accuracy
           QUERY
         },
         {

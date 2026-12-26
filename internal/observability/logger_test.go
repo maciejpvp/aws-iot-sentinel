@@ -59,7 +59,7 @@ func TestReleaseLogs(t *testing.T) {
 		}
 		switch stage {
 		case "clean":
-			if e["clean_attempt_id"] != "physical" || e["raw"] != 4.0 || e["clean"] != 3.0 || e["duplicates"] != 1.0 || e["result"] != "success" {
+			if e["clean_attempt_id"] != "physical" || e["raw"] != 4.0 || e["clean"] != 3.0 || e["rejected"] != 0.0 || e["duplicates"] != 1.0 || e["result"] != "success" {
 				t.Fatal("balance")
 			}
 		case "analytics":

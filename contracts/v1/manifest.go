@@ -11,7 +11,13 @@ import (
 	"time"
 )
 
+type Correction struct {
+	Manifest string `json:"manifest"`
+	SHA256   string `json:"sha256"`
+}
+
 type InputManifest struct {
+	CorrectionOf   *Correction   `json:"correction_of,omitempty"`
 	SchemaVersion  int           `json:"schema_version"`
 	RunID          string        `json:"run_id"`
 	Source         string        `json:"source"`
@@ -52,6 +58,12 @@ func DecodeManifest(data []byte) (InputManifest, error) {
 
 	if sum, err := hex.DecodeString(m.EntitiesSHA256); err != nil || m.EntitiesSHA256 != "" && len(sum) != sha256.Size {
 		return InputManifest{}, errors.New("invalid entities digest")
+	}
+	if ref := m.CorrectionOf; ref != nil {
+		sum, err := hex.DecodeString(ref.SHA256)
+		if !ValidObjectKey(ref.Manifest) || !strings.HasPrefix(ref.Manifest, "control/"+m.RunID+"/") || err != nil || len(sum) != sha256.Size {
+			return InputManifest{}, errors.New("invalid correction reference")
+		}
 	}
 	keys := make(map[string]bool, len(m.Objects))
 	for i, obj := range m.Objects {

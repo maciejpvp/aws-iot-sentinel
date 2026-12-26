@@ -98,6 +98,25 @@ func (j CleanJob) prepare(ctx context.Context, jobKey string) (v1.CleanManifest,
 	if err != nil || m.RunID != req.RunID || m.Timezone != j.Rules.Timezone {
 		return result, v1.InputManifest{}, ErrInvalid
 	}
+	if ref := m.CorrectionOf; ref != nil {
+		original, err := readControl(ctx, j.Input, ref.Manifest)
+		if err != nil {
+			return result, m, err
+		}
+		parent, err := v1.DecodeManifest(original)
+		if err != nil || parent.RunID != m.RunID || parent.Timezone != m.Timezone || ref.Manifest == req.InputManifest || !strings.EqualFold(fmt.Sprintf("%x", sha256.Sum256(original)), ref.SHA256) {
+			return result, m, ErrInvalid
+		}
+		previous := make(map[string]v1.RawObject)
+		for _, o := range parent.Objects {
+			previous[o.Key] = o
+		}
+		for _, o := range m.Objects {
+			if old, ok := previous[o.Key]; ok && (old.AvailableMS != o.AvailableMS || !strings.EqualFold(old.SHA256, o.SHA256)) {
+				return result, m, ErrInvalid
+			}
+		}
+	}
 	result.InputSHA256 = fmt.Sprintf("%x", sha256.Sum256(data))
 	return result, m, nil
 }
@@ -246,7 +265,7 @@ func (j CleanJob) run(ctx context.Context, result v1.CleanManifest, m v1.InputMa
 			return result, ErrIncomplete
 		}
 	}
-	if result.CleanRows == 0 || result.CleanRows+result.Duplicates != result.RawRows {
+	if result.ValidatePartitions() != nil {
 		return result, ErrIncomplete
 	}
 	if err := ctx.Err(); err != nil {
@@ -269,19 +288,20 @@ type rawWindow struct {
 	clip       bool
 }
 
-func (w rawWindow) scan(ctx context.Context, src Source, obj v1.RawObject, consume func(v1.Position, int) error) (string, error) {
+func (w rawWindow) scan(ctx context.Context, src Source, obj v1.RawObject, consume func(v1.Position, int, bool) error) (string, error) {
 	f, err := src.Open(ctx, obj.Key)
 	if err != nil {
 		return "", err
 	}
 	defer f.Close()
 	hash := sha256.New()
-	line := 0
-	err = telemetry.ReadRaw(io.TeeReader(f, hash), func(p v1.Position) error {
+	err = telemetry.ScanRaw(io.TeeReader(f, hash), func(p v1.Position, line int, invalid error) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		line++
+		if invalid != nil {
+			return consume(p, line, false)
+		}
 		if p.MeasuredMS > obj.AvailableMS {
 			return ErrInvalid
 		}
@@ -291,7 +311,7 @@ func (w rawWindow) scan(ctx context.Context, src Source, obj v1.RawObject, consu
 			}
 			return ErrInvalid
 		}
-		return consume(p, line)
+		return consume(p, line, true)
 	})
 	if errors.Is(err, telemetry.ErrInvalid) {
 		return "", fmt.Errorf("%w: %w", ErrInvalid, err)
@@ -303,8 +323,23 @@ func (w rawWindow) scan(ctx context.Context, src Source, obj v1.RawObject, consu
 }
 
 func (j CleanJob) ingest(ctx context.Context, s *spool, result *v1.CleanManifest, obj v1.RawObject, index int, window rawWindow) error {
-	digest, err := window.scan(ctx, j.Input, obj, func(p v1.Position, line int) error {
+	var rejected []v1.RecordRef
+	flush := func() error {
+		key := fmt.Sprintf("control/%s/%s/%s/validation/%d-%d/quarantine.json", result.RunID, result.ReleaseID, result.AttemptID, index, rejected[0].Line)
+		err := j.quarantine(ctx, result, key, "INVALID_POSITION", rejected)
+		rejected = rejected[:0]
+		return err
+	}
+	digest, err := window.scan(ctx, j.Input, obj, func(p v1.Position, line int, valid bool) error {
 		result.RawRows++
+		if !valid {
+			result.Rejected++
+			rejected = append(rejected, v1.RecordRef{Object: index, Line: line})
+			if len(rejected) == 4096 {
+				return flush()
+			}
+			return nil
+		}
 		return s.add(group(p, j.Shards), sample{
 			Position: p, AvailableMS: obj.AvailableMS,
 			RecordRef: v1.RecordRef{Object: index, Line: line},
@@ -315,6 +350,9 @@ func (j CleanJob) ingest(ctx context.Context, s *spool, result *v1.CleanManifest
 	}
 	if !strings.EqualFold(digest, obj.SHA256) {
 		return fmt.Errorf("%w: sha256 mismatch", ErrInvalid)
+	}
+	if len(rejected) > 0 {
+		return flush()
 	}
 	return nil
 }

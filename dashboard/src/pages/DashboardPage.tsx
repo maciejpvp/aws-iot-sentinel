@@ -1,7 +1,8 @@
 import { DiscoveryUnavailable } from '../views/Discovery'
 import { Outlet, useLoaderData } from 'react-router'
 import type { loadAnalysis } from '../lib/navigation'
-import { useState, useEffect, useRef } from 'react'
+import { release } from '../lib/auth'
+import { useSyncExternalStore, useState, useEffect, useRef } from 'react'
 import { MotionConfig } from 'framer-motion'
 import { PanelRightClose, X } from 'lucide-react'
 import { useDashboard } from '../hooks/useDashboard'
@@ -15,6 +16,20 @@ import { SpatialDetail } from '../views/MapView'
 import { DeviceView } from '../views/DeviceView'
 import { ActivityView } from '../views/ActivityView'
 import { Dialog, DialogContent } from '../components/ui/dialog'
+
+function watchRelease(update: () => void) {
+  window.addEventListener('release-stale', update)
+  return () => window.removeEventListener('release-stale', update)
+}
+
+function ReleaseWarning() {
+  const stale = useSyncExternalStore(watchRelease, () => release.stale)
+  return stale ? (
+    <div role="status" className="bg-amber-100 px-3 py-1 text-center text-sm text-amber-950">
+      Nie udało się potwierdzić aktualności danych. Widok korzysta z kopii wydania {release.id}.
+    </div>
+  ) : null
+}
 
 function Splitter({
   vertical,
@@ -111,6 +126,7 @@ export function DashboardPage() {
     <MotionConfig reducedMotion="user">
       <div className="flex h-dvh flex-col overflow-hidden">
         <Toolbar d={d} />
+        <ReleaseWarning />
         <Dialog
           open={!!d.conflict}
           onOpenChange={(open) => {

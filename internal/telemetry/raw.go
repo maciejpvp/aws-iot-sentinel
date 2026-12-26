@@ -18,6 +18,16 @@ const maxRecordBytes = 128 * 1024
 
 // ReadRaw streams a non-empty NDJSON object. Every record must end with LF.
 func ReadRaw(r io.Reader, consume func(v1.Position) error) error {
+	return ScanRaw(r, func(p v1.Position, _ int, err error) error {
+		if err != nil {
+			return err
+		}
+		return consume(p)
+	})
+}
+
+// ScanRaw lets Clean quarantine individual decoding failures. Framing errors remain fatal.
+func ScanRaw(r io.Reader, consume func(v1.Position, int, error) error) error {
 	reader := bufio.NewReaderSize(r, maxRecordBytes+1)
 	for n := 1; ; n++ {
 		line, err := reader.ReadSlice('\n')
@@ -42,9 +52,9 @@ func ReadRaw(r io.Reader, consume func(v1.Position) error) error {
 		}
 		p, err := v1.DecodePosition(line)
 		if err != nil {
-			return fmt.Errorf("%w: record %d: %w", ErrInvalid, n, err)
+			err = fmt.Errorf("%w: record %d: %w", ErrInvalid, n, err)
 		}
-		if err := consume(p); err != nil {
+		if err := consume(p, n, err); err != nil {
 			return err
 		}
 	}

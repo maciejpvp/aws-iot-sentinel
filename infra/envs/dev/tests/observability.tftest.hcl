@@ -22,7 +22,7 @@ run "services" {
   assert {
     condition = (
       length(jsondecode(one(aws_cloudwatch_dashboard.release).dashboard_body).widgets) == 7 &&
-      alltrue([for token in ["testapi", "4xx", "5xx", "p95", "batch_wait_ms", "duration_ms", "duplicates", "age_s", "DeliveryToS3.DataFreshness"] : strcontains(one(aws_cloudwatch_dashboard.release).dashboard_body, token)]) &&
+      alltrue([for token in ["testapi", "4xx", "5xx", "p95", "batch_wait_ms", "duration_ms", "rejected", "duplicates", "age_s", "DeliveryToS3.DataFreshness"] : strcontains(one(aws_cloudwatch_dashboard.release).dashboard_body, token)]) &&
       length(aws_cloudwatch_metric_alarm.missing) == 0 &&
       length(aws_cloudwatch_log_metric_filter.published) == 0 &&
       aws_cloudwatch_metric_alarm.service["workflow"].metric_name == "ExecutionsFailed" &&

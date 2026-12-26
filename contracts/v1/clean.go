@@ -73,6 +73,7 @@ type CleanManifest struct {
 	InputSHA256 string           `json:"input_sha256"`
 	RawRows     int64            `json:"raw_rows"`
 	CleanRows   int64            `json:"clean_rows"`
+	Rejected    int64            `json:"rejected,omitempty"`
 	Duplicates  int64            `json:"duplicates"`
 	LowAccuracy int64            `json:"low_accuracy"`
 	Partitions  []CleanPartition `json:"partitions"`
@@ -87,7 +88,10 @@ type RecordRef struct {
 	Line   int `json:"line"`
 }
 
-type Conflict struct {
+type Conflict = Quarantine
+
+type Quarantine struct {
+	Reason        string      `json:"reason"`
 	SchemaVersion int         `json:"schema_version"`
 	InputSHA256   string      `json:"input_sha256"`
 	Records       []RecordRef `json:"records"`
@@ -100,7 +104,7 @@ func (r CleanRequest) PartitionKey(day string) string {
 
 // ValidatePartitions checks the same ordered list for Glue and feature consumers.
 func (m CleanManifest) ValidatePartitions() error {
-	if m.SchemaVersion != 1 || m.CleanRows <= 0 || m.LowAccuracy < 0 || m.LowAccuracy > m.CleanRows || m.RawRows < m.CleanRows || m.RawRows-m.CleanRows != m.Duplicates {
+	if m.SchemaVersion != 1 || m.CleanRows <= 0 || m.LowAccuracy < 0 || m.LowAccuracy > m.CleanRows || m.RawRows < m.CleanRows || m.Rejected < 0 || m.Duplicates < 0 || m.RawRows-m.CleanRows-m.Rejected != m.Duplicates {
 		return errors.New("invalid Clean balance")
 	}
 	var rows int64

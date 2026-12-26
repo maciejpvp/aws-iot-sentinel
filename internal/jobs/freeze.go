@@ -125,7 +125,7 @@ func freeze(ctx context.Context, store FreezeStore, w v1.FreezeWindow, activate 
 				continue
 			}
 			included := false
-			obj.SHA256, err = window.scan(ctx, store, obj, func(v1.Position, int) error { included = true; return nil })
+			obj.SHA256, err = window.scan(ctx, store, obj, func(v1.Position, int, bool) error { included = true; return nil })
 			if err != nil {
 				return snapshot{}, err
 			}

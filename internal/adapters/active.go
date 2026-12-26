@@ -6,7 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"strings"
+	"net"
+	"regexp"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
@@ -18,6 +19,22 @@ import (
 
 const pointer = "published/active.json"
 
+// Only transport timeouts and explicit retryable service responses permit stale reads.
+func TransientRead(err error) bool {
+	var response interface{ HTTPStatusCode() int }
+	if errors.As(err, &response) {
+		switch response.HTTPStatusCode() {
+		case 429, 500, 502, 503, 504:
+			return true
+		}
+		return false
+	}
+	var timeout net.Error
+	return errors.As(err, &timeout) && timeout.Timeout()
+}
+
+var activePath = regexp.MustCompile(`^work/[a-zA-Z0-9_-]+/(published/[a-zA-Z0-9_-]+/[a-zA-Z0-9_-]+/)?$`)
+
 func (s S3) Active(ctx context.Context) (v1.Active, *string, error) {
 	var current v1.Active
 	obj, err := s.Client.GetObject(ctx, &s3.GetObjectInput{Bucket: &s.Bucket, Key: aws.String(pointer)})
@@ -25,7 +42,11 @@ func (s S3) Active(ctx context.Context) (v1.Active, *string, error) {
 		return current, nil, err
 	}
 	defer obj.Body.Close()
-	if json.NewDecoder(io.LimitReader(obj.Body, 4096)).Decode(&current) != nil || !strings.HasPrefix(current.Prefix, "work/") || !v1.ValidObjectKey(current.Prefix+"manifest.json") || current.Cutoff <= 0 || obj.ETag == nil {
+	data, err := io.ReadAll(io.LimitReader(obj.Body, 4097))
+	if err != nil {
+		return current, nil, err
+	}
+	if len(data) > 4096 || json.Unmarshal(data, &current) != nil || (current.Version != 2 && current.Version != 3) || !activePath.MatchString(current.Prefix) || current.Cutoff <= 0 || obj.ETag == nil {
 		return current, nil, jobs.ErrInvalid
 	}
 	return current, obj.ETag, nil
@@ -33,13 +54,20 @@ func (s S3) Active(ctx context.Context) (v1.Active, *string, error) {
 
 // Activate only moves the pointer if the caller observed the preceding release.
 func (s S3) Activate(ctx context.Context, prefix, expected string) (bool, error) {
+	if !activePath.MatchString(prefix) {
+		return false, jobs.ErrInvalid
+	}
 	f, err := s.Open(ctx, prefix+"manifest.json")
 	if err != nil {
 		return false, err
 	}
 	defer f.Close()
 	var next v1.Active
-	if json.NewDecoder(io.LimitReader(f, 16<<20)).Decode(&next) != nil || next.Cutoff <= 0 || (next.Version != 2 && next.Version != 3) {
+	data, err := io.ReadAll(io.LimitReader(f, (16<<20)+1))
+	if err != nil {
+		return false, err
+	}
+	if len(data) > 16<<20 || json.Unmarshal(data, &next) != nil || next.Cutoff <= 0 || (next.Version != 2 && next.Version != 3) {
 		return false, jobs.ErrInvalid
 	}
 	next.Prefix = prefix
@@ -57,7 +85,7 @@ func (s S3) Activate(ctx context.Context, prefix, expected string) (bool, error)
 		}
 		etag = tag
 	}
-	data, err := json.Marshal(next)
+	data, err = json.Marshal(next)
 	if err != nil {
 		return false, err
 	}

@@ -116,3 +116,13 @@ Każda funkcja HTTP czyta `published/active.json`. Pole `reads` wymienia dodatko
 | GET devices/{id}, GET tracks/{hour}, POST groups/activity, GET predictions | sentinel/devices oraz grupa devices, przypięta symulacja v3 | Historia z GPS, godzina mapy, tygodniowe statystyki, indeks prognoz i metryk. |
 
 Zachowano [formaty i przykłady dashboardu](publication.md). W AWS pola zapytań mają limit 8192 bajtów, ciało grup 32 KiB. Odpowiedź po gzip maksymalnie 4 MiB przed Base64, powyżej HTTP 413. Błędy handlera mają pole error. Przy 90 dniach zmierzono gzip workspace 827 313 B, population dla tygodnia 404 917 B i pełnej historii jednego urządzenia 1 626 114 B. Prywatne indeksy Go v1 mają 226 157 471 B oraz 3 078 075 B dla agregatów. Drugi usuwa członków, wektory, małe grupy, GPS i referencje przed zapisaniem. Cache ma limit 512 MiB i wymaga zgodnych wersji workera i Lambdy. Nie jest publicznym formatem wymiany. Zmiany niezgodne wymagają nowej wersji klucza i ponownej materializacji. Nowa tabela features.confirmations rozszerza katalog v1 bez zmiany formatu Parquet. Konsumenci sprawdzający liczbę tabel muszą przyjąć 19 pozycji.
+
+### Spójność odczytów API
+
+**Hipoteza i wynik lokalny.** Dla dwóch żądań analityka do tej samej instancji [test Lambdy](../cmd/lambda/api_test.go) wykazał dwa odczyty wskaźnika bez TTL i jeden z TTL 30 s. Przy 30 s Lambda ponownie czyta wskaźnik. Zostawiamy TTL dla workspace, population i groups bez dostępu do szczegółów. Jeżeli opóźnienie przełączenia przekroczy wymagania odbiorców, skróć TTL lub ustaw zero.
+
+Autoryzacja obowiązuje przy każdym żądaniu. Po timeoutach i odpowiedziach S3 429, 500, 502, 503 lub 504 przy odczycie wskaźnika wolno użyć agregatu przez mniej niż 5 minut od ostatniego potwierdzenia. Błąd nie odnawia tego czasu. Po zmianie wydania lub trybu odczytu Lambda ładuje właściwy indeks. Brak bezpiecznej kopii, błąd uprawnień S3 lub nieważny wskaźnik daje 503. Żądania szczegółowe i odczyt samego wskaźnika zawsze sprawdzają S3.
+
+Nowe nagłówki v1 to np. `X-Release-ID: work/id/published/r/v/` i `X-Release-Stale: true`. Pełny prefiks rozróżnia też fizyczne próby. Wdróż Lambdy przed SPA. Starszy klient ignoruje nagłówki, nowy wymaga identyfikatora w AWS. Lokalny Vite nadal czyta jedno wydanie bez tych nagłówków.
+
+[Dashboard](../dashboard/src/lib/consistency.ts) pokazuje ostrzeżenie, jeśli otrzymał starszą kopię. Przy rozbieżności odrzuca odpowiedź i raz przeładowuje stronę z ponownym logowaniem PKCE, aby usunąć także stan workspace i grup. Po przeładowaniu wysyła `X-Refresh-Release: 1` z pominięciem TTL. Kolejna rozbieżność kończy pobieranie błędem. W dev porównaj ten wariant z domyślnym, licząc odczyty wskaźnika i odpowiedzi z flagą stale osobno dla zimnych i ciepłych instancji.

@@ -16,6 +16,7 @@ run "private_ephemeral_lake" {
       aws_s3_bucket_public_access_block.lake[k].ignore_public_acls &&
       aws_s3_bucket_public_access_block.lake[k].restrict_public_buckets &&
       one(aws_s3_bucket_server_side_encryption_configuration.lake[k].rule).apply_server_side_encryption_by_default[0].sse_algorithm == "AES256" &&
+      one(aws_s3_bucket_lifecycle_configuration.lake[k].rule).expiration[0].days == 2 &&
       one(aws_s3_bucket_lifecycle_configuration.lake[k].rule).abort_incomplete_multipart_upload[0].days_after_initiation == 1
     ])
     error_message = "All three buckets must be separate, encrypted, private and removable."

@@ -346,3 +346,64 @@ func TestDirectCatalogRecovery(t *testing.T) {
 		t.Fatal("expected original committed attempt after rejected write", err)
 	}
 }
+
+func TestQuarantineReplay(t *testing.T) {
+	ctx := t.Context()
+	store := fixture(t)
+	req, err := v1.DecodeCleanRequest(read(t, ctx, store, duplicateJob))
+	if err != nil {
+		t.Fatal(err)
+	}
+	input, err := v1.DecodeManifest(read(t, ctx, store, req.InputManifest))
+	if err != nil {
+		t.Fatal(err)
+	}
+	original := input.Objects[1]
+	data := append([]byte("{}\n"), read(t, ctx, store, original.Key)...)
+	input.Objects[1].Key += "-bad"
+	input.Objects[1].SHA256 = fmt.Sprintf("%x", sha256.Sum256(data))
+	if err := store.Create(ctx, input.Objects[1].Key, bytes.NewReader(data)); err != nil {
+		t.Fatal(err)
+	}
+	req.InputManifest = "control/r01/partial.json"
+	req.ReleaseID = "partial"
+	replaceJSON(t, store, req.InputManifest, input)
+	replaceJSON(t, store, "control/r01/partial-job.json", req)
+	job := jobs.CleanJob{Input: store, Output: store, Rules: configs.Baseline(), Shards: 1}
+	m, err := job.Run(ctx, "control/r01/partial-job.json")
+	if err != nil || m.ValidatePartitions() != nil || m.RawRows != 5 || m.Rejected != 1 || m.Duplicates != 1 || m.CleanRows != 3 {
+		t.Fatal("balance", err)
+	}
+	var report v1.Quarantine
+	raw := read(t, ctx, store, "control/r01/partial/a01/validation/1-1/quarantine.json")
+	if json.Unmarshal(raw, &report, json.RejectUnknownMembers(true)) != nil || report.Reason != "INVALID_POSITION" || report.InputSHA256 != m.InputSHA256 || !slices.Equal(report.Records, []v1.RecordRef{{Object: 1, Line: 1}}) {
+		t.Fatal("invalid rejection")
+	}
+	input.CorrectionOf = &v1.Correction{Manifest: req.InputManifest, SHA256: m.InputSHA256}
+	input.Objects[1] = original
+	req.ReleaseID = "corrected"
+	req.InputManifest = "control/r01/corrected.json"
+	const key = "control/r01/corrected-job.json"
+	replaceJSON(t, store, req.InputManifest, input)
+	replaceJSON(t, store, key, req)
+	exists := func(_ context.Context, key string) (bool, error) {
+		_, err := store.Root.Stat(key)
+		if errors.Is(err, fs.ErrNotExist) {
+			return false, nil
+		}
+		return err == nil, err
+	}
+	first, err := job.Resume(ctx, key, "one", exists)
+	if err != nil || first.Rejected != 0 || first.CleanRows != 3 || first.Duplicates != 1 || first.InputSHA256 == m.InputSHA256 {
+		t.Fatal("correction", err)
+	}
+	again, err := job.Resume(ctx, key, "two", exists)
+	if err != nil || !reflect.DeepEqual(first, again) {
+		t.Fatal("replayed correction changed", err)
+	}
+	input.CorrectionOf.SHA256 = strings.Repeat("0", 64)
+	replaceJSON(t, store, req.InputManifest, input)
+	if _, err := job.Resume(ctx, key, "three", exists); !errors.Is(err, jobs.ErrInvalid) {
+		t.Fatal("accepted false parent", err)
+	}
+}

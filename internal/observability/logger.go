@@ -33,6 +33,7 @@ type event struct {
 type balance struct {
 	Raw         int64 `json:"raw"`
 	Clean       int64 `json:"clean"`
+	Rejected    int64 `json:"rejected"`
 	Duplicates  int64 `json:"duplicates"`
 	LowAccuracy int64 `json:"low_accuracy"`
 }
@@ -79,7 +80,7 @@ func (l *Logger) Counts(m v1.CleanManifest) {
 	} else if l.event.Attempt != m.AttemptID {
 		l.event.CleanAttempt = m.AttemptID
 	}
-	l.event.balance = &balance{m.RawRows, m.CleanRows, m.Duplicates, m.LowAccuracy}
+	l.event.balance = &balance{m.RawRows, m.CleanRows, m.Rejected, m.Duplicates, m.LowAccuracy}
 }
 
 func (l *Logger) Features(r jobs.FeatureReport) {

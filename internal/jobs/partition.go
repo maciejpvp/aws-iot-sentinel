@@ -91,7 +91,7 @@ func (j CleanJob) reduce(ctx context.Context, state *progress, rows []sample) ([
 		}
 		if i > 0 && rows[i-1].PhoneID == p.PhoneID && rows[i-1].MeasuredMS == p.MeasuredMS {
 			if rows[i-1].Position != p.Position {
-				return nil, j.quarantine(ctx, state.result, rows[i-1].RecordRef, p.RecordRef)
+				return nil, j.conflict(ctx, state.result, rows[i-1].RecordRef, p.RecordRef)
 			}
 			state.result.Duplicates++
 			continue
@@ -108,11 +108,14 @@ func (j CleanJob) reduce(ctx context.Context, state *progress, rows []sample) ([
 }
 
 // Keep references only. The immutable input manifest locates both records.
-func (j CleanJob) quarantine(ctx context.Context, m *v1.CleanManifest, a, b v1.RecordRef) error {
+func (j CleanJob) conflict(ctx context.Context, m *v1.CleanManifest, a, b v1.RecordRef) error {
 	key := fmt.Sprintf("control/%s/%s/%s/quarantine.json", m.RunID, m.ReleaseID, m.AttemptID)
-	conflict := v1.Conflict{SchemaVersion: 1, InputSHA256: m.InputSHA256, Records: []v1.RecordRef{a, b}}
-	if err := createJSON(ctx, j.Output, key, conflict); err != nil {
+	if err := j.quarantine(ctx, m, key, "CONFLICT", []v1.RecordRef{a, b}); err != nil {
 		return fmt.Errorf("%w: quarantine: %w", ErrConflict, err)
 	}
 	return ErrConflict
+}
+
+func (j CleanJob) quarantine(ctx context.Context, m *v1.CleanManifest, key, reason string, records []v1.RecordRef) error {
+	return createJSON(ctx, j.Output, key, v1.Quarantine{SchemaVersion: 1, InputSHA256: m.InputSHA256, Reason: reason, Records: records})
 }

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"time"
 	_ "time/tzdata"
 
 	"github.com/aws/aws-lambda-go/lambda"
@@ -87,7 +88,7 @@ func main() {
 		if err != nil {
 			log.Fatal("missing geography")
 		}
-		a := api{endpoint: e, store: store, poi: poi}
+		a := api{endpoint: e, store: store, poi: poi, now: time.Now, ttl: 30 * time.Second}
 		lambda.Start(a.handle)
 	}
 }
