@@ -50,13 +50,15 @@ aws() {
     "iot list-topic-rules") echo '{"rules":[]}' ;;
     "iot list-things") echo '{"things":[]}' ;;
     "iot list-policies") echo '{"policies":[]}' ;;
+    "sns list-topics") printf '{"Topics":[{"TopicArn":"arn:aws:sns:eu-west-1:123456789012:%s"}]}' "$name" ;;
+    "cloudwatch list-dashboards") printf '{"DashboardEntries":[{"DashboardName":"%s","DashboardArn":"dashboard"}]}' "$name" ;;
     "cloudwatch describe-alarms") echo '{"MetricAlarms":[]}' ;;
     "apigatewayv2 get-apis"|"cognito-idp list-user-pools"|cloudfront\ list-*) echo '{}' ;;
     *) return 1 ;;
   esac
 }
 remaining > "$scratch/check"
-[[ $(cat "$scratch/check") == "$name-data" ]]
+diff -u <(printf '%s\n' "$name-data" "arn:aws:sns:eu-west-1:123456789012:$name" dashboard) "$scratch/check"
 
 source tests/aws/e2e.sh
 source tests/aws/preflight.sh

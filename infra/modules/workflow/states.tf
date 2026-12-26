@@ -36,10 +36,16 @@ locals {
       ResultPath     = null
       Next           = job.next
       Parameters = {
-        JobName            = "${var.name}-${stage}"
-        JobDefinition      = var.definition
-        JobQueue           = var.queue
-        ContainerOverrides = { "Command.$" = job.command }
+        JobName       = "${var.name}-${stage}"
+        JobDefinition = var.definition
+        JobQueue      = var.queue
+        ContainerOverrides = {
+          "Command.$" = job.command
+          Environment = concat([
+            { Name = "RELEASE_IDS", "Value.$" = "States.JsonToString($.IDs)" },
+            { Name = "BATCH_ENTERED", "Value.$" = "$$.State.EnteredTime" }
+          ], stage == "Export" ? [{ Name = "ANALYTICS_ENTERED", "Value.$" = "$analyticsEntered" }] : [])
+        }
       }
       # SubmitJob has no idempotency token.
     }, var.e2e ? {} : { Retry = local.retry })
@@ -59,6 +65,7 @@ locals {
     Analytics = {
       Type           = "Map"
       ItemsPath      = "$.SQL"
+      Assign         = { "analyticsEntered.$" = "$$.State.EnteredTime" }
       MaxConcurrency = 1
       ResultPath     = null
       Catch          = local.failure
@@ -100,7 +107,7 @@ locals {
       TimeoutSeconds = 60
       Parameters = {
         FunctionName = module.control["activate"].arn
-        Payload      = { "prefix.$" = "$.Release", "expected.$" = "$.expected" }
+        Payload      = { "IDs.$" = "$.IDs", "prefix.$" = "$.Release", "expected.$" = "$.expected" }
       }
       Retry      = local.retry
       Catch      = local.failure

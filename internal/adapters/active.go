@@ -30,34 +30,34 @@ func (s S3) Active(ctx context.Context) (v1.Active, *string, error) {
 }
 
 // Activate only moves the pointer if the caller observed the preceding release.
-func (s S3) Activate(ctx context.Context, prefix, expected string) error {
+func (s S3) Activate(ctx context.Context, prefix, expected string) (bool, error) {
 	f, err := s.Open(ctx, prefix+"manifest.json")
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer f.Close()
 	var next v1.Active
 	if json.NewDecoder(io.LimitReader(f, 16<<20)).Decode(&next) != nil || next.Cutoff <= 0 || (next.Version != 2 && next.Version != 3) {
-		return jobs.ErrInvalid
+		return false, jobs.ErrInvalid
 	}
 	next.Prefix = prefix
 	var etag *string
 	if expected != "" {
 		old, tag, err := s.Active(ctx)
 		if err != nil {
-			return err
+			return false, err
 		}
 		if old == next {
-			return nil
+			return false, nil
 		}
 		if old.Prefix != expected || old.Cutoff > next.Cutoff {
-			return jobs.ErrConflict
+			return false, jobs.ErrConflict
 		}
 		etag = tag
 	}
 	data, err := json.Marshal(next)
 	if err != nil {
-		return err
+		return false, err
 	}
 	put := &s3.PutObjectInput{Bucket: &s.Bucket, Key: aws.String(pointer), Body: bytes.NewReader(data), IfMatch: etag}
 	if etag == nil {
@@ -66,8 +66,8 @@ func (s S3) Activate(ctx context.Context, prefix, expected string) error {
 	_, err = s.Client.PutObject(ctx, put)
 	if err != nil {
 		if current, _, e := s.Active(ctx); e == nil && current == next {
-			return nil
+			return false, nil
 		}
 	}
-	return err
+	return err == nil, err
 }

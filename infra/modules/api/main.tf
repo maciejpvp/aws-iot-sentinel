@@ -127,3 +127,4 @@ output "protected" {
   )])
 }
 output "routes" { value = local.routes }
+output "id" { value = aws_apigatewayv2_api.api.id }

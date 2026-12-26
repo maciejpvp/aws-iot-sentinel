@@ -73,3 +73,4 @@ output "removable" {
     !aws_cloudwatch_log_group.fn.deletion_protection_enabled
   )
 }
+output "log_group" { value = aws_cloudwatch_log_group.fn.name }

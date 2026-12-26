@@ -38,17 +38,6 @@ run "mqtt" {
     )
     error_message = "Restrict IoT to this rule and Firehose to the dev account."
   }
-  assert {
-    condition = (
-      aws_cloudwatch_metric_alarm.delivery["Failure"].dimensions.RuleName == aws_iot_topic_rule.raw.name &&
-      aws_cloudwatch_metric_alarm.delivery["Failure"].statistic == "Sum" &&
-      aws_cloudwatch_metric_alarm.delivery["Failure"].threshold == 0 &&
-      aws_cloudwatch_metric_alarm.delivery["DeliveryToS3.DataFreshness"].dimensions.DeliveryStreamName == aws_kinesis_firehose_delivery_stream.raw.name &&
-      aws_cloudwatch_metric_alarm.delivery["DeliveryToS3.DataFreshness"].statistic == "Maximum" &&
-      aws_cloudwatch_metric_alarm.delivery["DeliveryToS3.DataFreshness"].threshold == 600
-    )
-    error_message = "Monitor failed IoT actions and a delivery delay above ten minutes."
-  }
 }
 
 run "reject_shared_certificate" {

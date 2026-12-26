@@ -31,18 +31,6 @@ resource "aws_sfn_state_machine" "release" {
   depends_on = [aws_iam_role_policy.workflow]
 }
 
-resource "aws_cloudwatch_metric_alarm" "fail" {
-  alarm_name          = "${var.name}-workflow"
-  namespace           = "AWS/States"
-  metric_name         = "ExecutionsFailed"
-  dimensions          = { StateMachineArn = aws_sfn_state_machine.release.arn }
-  statistic           = "Sum"
-  comparison_operator = "GreaterThanThreshold"
-  threshold           = 0
-  period              = 60
-  evaluation_periods  = 1
-  treat_missing_data  = "notBreaching"
-}
-
 output "arn" { value = aws_sfn_state_machine.release.arn }
 output "removable" { value = aws_iam_role.workflow.force_detach_policies && alltrue([for f in module.control : f.removable]) }
+output "log_groups" { value = { for key, fn in module.control : key => fn.log_group } }

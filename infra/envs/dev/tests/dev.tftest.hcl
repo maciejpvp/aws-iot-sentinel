@@ -126,6 +126,7 @@ run "repository_bootstrap" {
   }
   assert {
     condition = (
+      length(module.observability) == 0 &&
       length(module.compute) == 0 && length(module.lake) == 0 &&
       length(module.ingestion) == 0 && length(module.workflow) == 0 &&
       length(module.api) == 0 && length(module.auth) == 0 && length(module.frontend) == 0 &&

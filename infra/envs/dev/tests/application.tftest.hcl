@@ -43,6 +43,8 @@ run "workflow" {
   }
   assert {
     condition = (
+      alltrue([for task in values(local.batch_states) : task.Parameters.ContainerOverrides.Environment[0]["Value.$"] == "States.JsonToString($.IDs)" && task.Parameters.ContainerOverrides.Environment[1]["Value.$"] == "$$.State.EnteredTime"]) &&
+      local.states.Activate.Parameters.Payload["IDs.$"] == "$.IDs" &&
       output.removable &&
       aws_sfn_state_machine.release.type == "STANDARD" &&
       alltrue([for task in values(local.batch_states) : !can(task.Retry) && task.TimeoutSeconds == 960]) &&

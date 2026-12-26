@@ -42,6 +42,7 @@ run "integrated" {
   }
   assert {
     condition = (
+      length(module.observability) == 1 &&
       local.limits.worker == { memory_mib = 8192, timeout_seconds = 3600 } &&
       local.limits.scan_bytes == 2147483648 &&
       length(module.api[0].routes) == 9 && module.api[0].protected &&
@@ -63,6 +64,7 @@ run "bounded_e2e" {
   }
   assert {
     condition = (
+      length(module.observability) == 1 &&
       length(aws_security_group.e2e[0].ingress) == 0 &&
       one(aws_security_group.e2e[0].egress).to_port == 443 &&
       local.limits.worker == { memory_mib = 8192, timeout_seconds = 900 } &&

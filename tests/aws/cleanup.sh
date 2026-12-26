@@ -121,6 +121,8 @@ remaining() {
   aws iot list-topic-rules | jq -r --arg n "$database" '.rules[]|select(.ruleName==$n)|.ruleArn'
   aws iot list-things | jq -r --arg n "$name-" '.things[]|select(.thingName|startswith($n))|.thingArn'
   aws iot list-policies | jq -r --arg n "$name-" '.policies[]|select(.policyName|startswith($n))|.policyArn'
+  aws sns list-topics | jq -r --arg n "$name" '.Topics[]?|select(.TopicArn|endswith(":"+$n))|.TopicArn'
+  aws cloudwatch list-dashboards --dashboard-name-prefix "$name" | jq -r --arg n "$name" '.DashboardEntries[]?|select(.DashboardName==$n)|.DashboardArn'
   aws cloudwatch describe-alarms --alarm-name-prefix "$name-" | jq -r '.MetricAlarms[].AlarmArn'
   while read -r ip; do
     aws ec2 describe-network-interfaces --filters "Name=addresses.private-ip-address,Values=$ip" \

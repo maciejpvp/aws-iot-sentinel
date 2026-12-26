@@ -75,3 +75,4 @@ resource "aws_iot_topic_rule" "raw" {
 
 output "stream" { value = aws_kinesis_firehose_delivery_stream.raw.name }
 
+output "rule" { value = aws_iot_topic_rule.raw.name }

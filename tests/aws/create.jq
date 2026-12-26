@@ -6,6 +6,7 @@ def permitted:
     "aws_s3_bucket_policy","aws_s3_object","aws_glue_catalog_database","aws_glue_catalog_table",
     "aws_athena_workgroup","aws_batch_compute_environment","aws_batch_job_queue","aws_batch_job_definition",
     "aws_iam_role","aws_iam_role_policy","aws_cloudwatch_log_group","aws_cloudwatch_metric_alarm",
+    "aws_sns_topic","aws_cloudwatch_dashboard","aws_cloudwatch_log_metric_filter",
     "aws_lambda_function","aws_lambda_permission","aws_sfn_state_machine","aws_apigatewayv2_api",
     "aws_apigatewayv2_authorizer","aws_apigatewayv2_stage","aws_apigatewayv2_route","aws_apigatewayv2_integration",
     "aws_cloudfront_distribution","aws_cloudfront_function","aws_cloudfront_origin_access_control",
@@ -37,11 +38,14 @@ if $first then ($rs|length)==1 else
   (oftype("aws_athena_workgroup")|map(.configuration[0].bytes_scanned_cutoff_per_query))==[134217728] and
   (oftype("aws_sfn_state_machine")|map(.type))==["STANDARD"] and
   (oftype("aws_cloudfront_distribution")|map(.retain_on_delete))==[false] and
-  (oftype("aws_lambda_function")|length)==10 and
+  (oftype("aws_sns_topic")|map(.name))==[$name] and
+  (oftype("aws_cloudwatch_dashboard")|map(.dashboard_name))==[$name] and
+  all(oftype("aws_cloudwatch_log_metric_filter")[]; .name==$name+"-published" and .log_group_name=="/aws/lambda/"+$name+"-activate") and
+  (oftype("aws_lambda_function")|length)==11 and
   all(oftype("aws_lambda_function")[]; .timeout<=45 and (.memory_size>=128 and .memory_size<=1024) and .skip_destroy==false) and
   (oftype("aws_apigatewayv2_stage")|map(.default_route_settings[0] |
     [.throttling_rate_limit,.throttling_burst_limit,.detailed_metrics_enabled]))==[[10,20,false]] and
-  (oftype("aws_apigatewayv2_route")|length)==8 and
+  (oftype("aws_apigatewayv2_route")|length)==9 and
   all(oftype("aws_apigatewayv2_route")[]; .authorization_type=="JWT") and
   (oftype("aws_iot_topic_rule")|length)==(if $mqtt then 1 else 0 end)
 end

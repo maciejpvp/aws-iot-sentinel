@@ -1,0 +1,95 @@
+// Package observability limits release logs to operational fields.
+package observability
+
+import (
+	"encoding/json"
+	"io"
+	"time"
+
+	v1 "github.com/maciejpvp/aws-iot-sentinel/contracts/v1"
+	"github.com/maciejpvp/aws-iot-sentinel/internal/jobs"
+)
+
+// Logger records one stage of one release attempt.
+type Logger struct {
+	out   io.Writer
+	start time.Time
+	event event
+}
+
+type event struct {
+	jobs.ReleaseIDs
+	*balance
+	*features
+	Stage     string `json:"stage"`
+	Result    string `json:"result"`
+	Duration  int64  `json:"duration_ms"`
+	Wait      *int64 `json:"batch_wait_ms,omitempty"`
+	Published bool   `json:"published,omitempty"`
+}
+
+type balance struct {
+	Raw         int64 `json:"raw"`
+	Clean       int64 `json:"clean"`
+	Duplicates  int64 `json:"duplicates"`
+	LowAccuracy int64 `json:"low_accuracy"`
+}
+
+type features struct {
+	Visits     int `json:"visits"`
+	Trips      int `json:"trips"`
+	Routes     int `json:"routes"`
+	Encounters int `json:"encounters"`
+}
+
+func Start(out io.Writer, stage string) *Logger {
+	return &Logger{out: out, event: event{Stage: stage}, start: time.Now()}
+}
+
+func (l *Logger) SetIDs(ids jobs.ReleaseIDs) { l.event.ReleaseIDs = ids }
+
+func (l *Logger) SetPublished(changed bool) { l.event.Published = changed }
+
+// Batch reads optional Step Functions overrides. Direct CLI runs have none.
+func (l *Logger) Batch(getenv func(string) string) error {
+	if ids := getenv("RELEASE_IDS"); ids != "" {
+		if err := json.Unmarshal([]byte(ids), &l.event.ReleaseIDs); err != nil {
+			return err
+		}
+	}
+	entered, err := time.Parse(time.RFC3339Nano, getenv("BATCH_ENTERED"))
+	if err != nil {
+		return nil
+	}
+	wait := max(0, l.start.Sub(entered).Milliseconds())
+	l.event.Wait = &wait
+	if sql, err := time.Parse(time.RFC3339Nano, getenv("ANALYTICS_ENTERED")); err == nil && !sql.After(entered) {
+		// The Export state starts when the Analytics map completes.
+		analytics := event{Stage: "analytics", ReleaseIDs: l.event.ReleaseIDs}
+		analytics.write(l.out, entered.Sub(sql), nil)
+	}
+	return nil
+}
+
+func (l *Logger) Counts(m v1.CleanManifest) {
+	l.SetIDs(jobs.Identify(m.CleanRequest))
+	l.event.balance = &balance{m.RawRows, m.CleanRows, m.Duplicates, m.LowAccuracy}
+}
+
+func (l *Logger) Features(r jobs.FeatureReport) {
+	l.event.features = &features{r.Visits, r.Trips, r.Routes, r.Encounters}
+}
+
+func (l *Logger) Finish(err error) {
+	l.event.write(l.out, time.Since(l.start), err)
+}
+
+func (e event) write(w io.Writer, duration time.Duration, err error) {
+	e.Duration = duration.Milliseconds()
+	e.Result = "success"
+	if err != nil {
+		e.Result = "failed"
+		e.Published = false
+	}
+	_ = json.NewEncoder(w).Encode(e)
+}

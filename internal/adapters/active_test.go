@@ -48,7 +48,8 @@ func TestActivation(t *testing.T) {
 	}{
 		{"work/a/", "", nil}, {"work/a/", "", nil}, {"work/b/", "work/x/", jobs.ErrConflict}, {"work/b/", "work/a/", nil}, {"work/b/", "work/a/", nil},
 	} {
-		if err := s.Activate(t.Context(), step.prefix, step.expected); !errors.Is(err, step.want) {
+		before := l.writes
+		if changed, err := s.Activate(t.Context(), step.prefix, step.expected); changed != (l.writes > before) || !errors.Is(err, step.want) {
 			t.Fatal(step, err)
 		}
 	}
@@ -56,7 +57,7 @@ func TestActivation(t *testing.T) {
 		t.Fatal(l.writes)
 	}
 	l.active = `{"prefix":"work/c/","schema_version":2,"as_of_ms":21}`
-	if !errors.Is(s.Activate(t.Context(), "work/b/", "work/c/"), jobs.ErrConflict) {
+	if changed, err := s.Activate(t.Context(), "work/b/", "work/c/"); changed || !errors.Is(err, jobs.ErrConflict) {
 		t.Fatal("rollback")
 	}
 }

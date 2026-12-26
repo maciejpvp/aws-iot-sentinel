@@ -28,6 +28,8 @@ def owned($type;$changes):
   elif (["aws_cognito_user_pool_domain","aws_cognito_user_pool_client","aws_cognito_resource_server","aws_cognito_user_group"]|index($type)) then
     .user_pool_id as $id | (children($changes;"aws_cognito_user_pool")|index($id)!=null)
   elif $type=="aws_glue_catalog_table" then .catalog_id==$account and .database_name==$database and .name=="positions"
+  elif $type=="aws_cloudwatch_dashboard" then .dashboard_name==$name and .dashboard_arn=="arn:aws:cloudwatch::"+$account+":dashboard/"+$name
+  elif $type=="aws_cloudwatch_log_metric_filter" then .name==$name+"-published" and .log_group_name=="/aws/lambda/"+$name+"-activate"
   else tagged and
     if $type=="aws_glue_catalog_database" then .catalog_id==$account and .name==$database
     elif $type=="aws_iam_role" then (.name|role) and .force_detach_policies
@@ -37,7 +39,8 @@ def owned($type;$changes):
     elif $type=="aws_cognito_user_pool" then .name==$name and .deletion_protection=="INACTIVE"
     elif $type=="aws_iot_topic_rule" then .name==$database
     elif $type=="aws_iot_policy" then (.name|device)
-    elif $type=="aws_cloudwatch_metric_alarm" then (.alarm_name|test("^"+$name+"-(workflow|Failure|DeliveryToS3[.]DataFreshness)$"))
+    elif $type=="aws_sns_topic" then .name==$name and .arn=="arn:aws:sns:"+$region+":"+$account+":"+$name
+    elif $type=="aws_cloudwatch_metric_alarm" then (.alarm_name|test("^"+$name+"-(workflow|timeout|missing|Failure|DeliveryToS3[.]DataFreshness)$"))
     elif $type=="aws_ecr_repository" then .name==$name and .force_delete
     elif $type=="aws_athena_workgroup" then .name==$name and .force_destroy
     elif (["aws_kinesis_firehose_delivery_stream","aws_cloudfront_function","aws_sfn_state_machine","aws_apigatewayv2_api","aws_batch_compute_environment","aws_batch_job_queue","aws_batch_job_definition"]|index($type)) then .name==$name

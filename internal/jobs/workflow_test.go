@@ -23,6 +23,9 @@ func TestWorkflow(t *testing.T) {
 	if err != nil || len(p.SQL) != 31 || p.Date != "2026-03-02" || !strings.Contains(p.SQL[5].Query, "lake.positions WHERE run_id='r01' AND release_id='duplicate'") || !strings.Contains(p.SQL[30].Query, "CASCADE") {
 		t.Fatal(p.Date, len(p.SQL), err)
 	}
+	if p.IDs != (jobs.ReleaseIDs{Run: "r01", Release: "duplicate", Attempt: "a01"}) {
+		t.Fatal(p.IDs)
+	}
 	if _, err = jobs.PlanRelease(t.Context(), src, input, "bucket", "lake", "bad'"); err == nil {
 		t.Fatal("untrusted schema")
 	}

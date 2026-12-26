@@ -11,9 +11,20 @@ import (
 	v1 "github.com/maciejpvp/aws-iot-sentinel/contracts/v1"
 )
 
+type ReleaseIDs struct {
+	Run     string `json:"run_id"`
+	Release string `json:"release_id"`
+	Attempt string `json:"attempt_id"`
+}
+
+func Identify(r v1.CleanRequest) ReleaseIDs {
+	return ReleaseIDs{r.RunID, r.ReleaseID, r.AttemptID}
+}
+
 type Statement struct{ Database, Query string }
 type Plan struct {
 	v1.WorkflowInput
+	IDs                          ReleaseIDs
 	Clean, Date, Prefix, Release string
 	SQL                          []Statement
 }
@@ -34,7 +45,7 @@ func PlanRelease(ctx context.Context, src Source, input v1.WorkflowInput, bucket
 		return p, ErrInvalid
 	}
 	end, _ := time.Parse(time.DateOnly, r.UntilLocalDate)
-	p = Plan{WorkflowInput: input, Clean: r.ManifestKey(), Date: end.AddDate(0, 0, -1).Format(time.DateOnly), Prefix: "work/" + id}
+	p = Plan{IDs: Identify(r), WorkflowInput: input, Clean: r.ManifestKey(), Date: end.AddDate(0, 0, -1).Format(time.DateOnly), Prefix: "work/" + id}
 	p.Release = p.Prefix + "/published/" + r.RunID + "/" + r.ReleaseID + "/"
 	schema := db + "_" + id
 	p.SQL = append(p.SQL, Statement{db, "CREATE DATABASE " + schema})

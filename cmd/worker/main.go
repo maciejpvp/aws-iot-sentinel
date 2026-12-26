@@ -21,6 +21,7 @@ import (
 	"github.com/maciejpvp/aws-iot-sentinel/internal/adapters"
 	"github.com/maciejpvp/aws-iot-sentinel/internal/dashboard"
 	"github.com/maciejpvp/aws-iot-sentinel/internal/jobs"
+	"github.com/maciejpvp/aws-iot-sentinel/internal/observability"
 	"github.com/maciejpvp/aws-iot-sentinel/internal/release"
 )
 
@@ -38,7 +39,7 @@ func main() {
 	}
 }
 
-func run() error {
+func run() (err error) {
 	stage := flag.String("stage", "clean", "clean, features or export")
 	date := flag.String("date", "", "local snapshot date for features")
 	prefix := flag.String("prefix", "", "immutable output attempt for features")
@@ -72,6 +73,11 @@ func run() error {
 		flag.Usage()
 		return jobs.ErrInvalid
 	}
+	logger := observability.Start(os.Stdout, *stage)
+	if err := logger.Batch(os.Getenv); err != nil {
+		return jobs.ErrInvalid
+	}
+	defer func() { logger.Finish(err) }()
 	base, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	ctx, cancel := context.WithTimeout(base, *timeout)
@@ -139,11 +145,10 @@ func run() error {
 		job.Output = adapters.Files{Root: out}
 		fmt.Println("output:", *output)
 	}
-	start := time.Now()
 	if *stage == "features" {
 		features := jobs.FeaturesJob{Input: job.Input, Output: job.Output, Rules: configs.BaselineMobility()}
 		report, err := features.Run(ctx, *jobKey, *date, *prefix)
-		fmt.Printf("stage=features visits=%d trips=%d routes=%d encounters=%d duration=%s\n", report.Visits, report.Trips, report.Routes, report.Encounters, time.Since(start))
+		logger.Features(report)
 		return err
 	}
 	execute := job.Run
@@ -157,9 +162,8 @@ func run() error {
 			m, err = saved, nil
 		}
 	}
-	fmt.Printf("stage=clean run_id=%q release_id=%q attempt_id=%q raw=%d clean=%d duplicates=%d low_accuracy=%d duration=%s\n",
-		m.RunID, m.ReleaseID, m.AttemptID, m.RawRows, m.CleanRows, m.Duplicates, m.LowAccuracy, time.Since(start))
 	if err == nil {
+		logger.Counts(m)
 		fmt.Println("manifest:", m.ManifestKey())
 		if catalogEnabled {
 			if err := catalog.Register(ctx, m); err != nil {

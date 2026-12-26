@@ -13,6 +13,7 @@ import (
 	"github.com/maciejpvp/aws-iot-sentinel/internal/adapters"
 	"github.com/maciejpvp/aws-iot-sentinel/internal/demo"
 	"github.com/maciejpvp/aws-iot-sentinel/internal/jobs"
+	"github.com/maciejpvp/aws-iot-sentinel/internal/observability"
 	"github.com/maciejpvp/aws-iot-sentinel/internal/release"
 )
 
@@ -29,7 +30,7 @@ func main() {
 		os.Exit(1)
 	}
 }
-func run(ctx context.Context, stage, dir string) error {
+func run(ctx context.Context, stage, dir string) (err error) {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
@@ -39,23 +40,30 @@ func run(ctx context.Context, stage, dir string) error {
 	}
 	defer root.Close()
 	store := adapters.Files{Root: root}
-	var lastDay string
-	if stage == "features" || stage == "publish" {
-		data, err := root.ReadFile(demo.JobKey)
-		if err != nil {
-			return err
-		}
-		req, err := v1.DecodeCleanRequest(data)
-		if err != nil {
-			return err
-		}
-		end, _ := time.Parse(time.DateOnly, req.UntilLocalDate)
-		lastDay = end.AddDate(0, 0, -1).Format(time.DateOnly)
-	}
-	switch stage {
-	case "verify":
+	if stage == "verify" {
 		_, err := release.Load(ctx, store)
 		return err
+	}
+	if stage == "prepare" {
+		if err := demo.Generate(ctx, store); err != nil {
+			return err
+		}
+		stage = "clean"
+	}
+	logger := observability.Start(os.Stdout, stage)
+	defer func() { logger.Finish(err) }()
+	data, err := root.ReadFile(demo.JobKey)
+	if err != nil {
+		return err
+	}
+	req, err := v1.DecodeCleanRequest(data)
+	if err != nil {
+		return err
+	}
+	logger.SetIDs(jobs.Identify(req))
+	end, _ := time.Parse(time.DateOnly, req.UntilLocalDate)
+	lastDay := end.AddDate(0, 0, -1).Format(time.DateOnly)
+	switch stage {
 	case "sql":
 		return sqlStage(ctx, root, trino(os.Getenv("TRINO_URL")))
 	case "publish":
@@ -73,22 +81,15 @@ func run(ctx context.Context, stage, dir string) error {
 	case "features":
 		job := jobs.FeaturesJob{Input: store, Output: store, Rules: configs.BaselineMobility()}
 		result, err := job.Run(ctx, "control/nyc/v01/clean.json", lastDay, "features")
-		if err == nil {
-			fmt.Printf("stage=features visits=%d trips=%d routes=%d encounters=%d\n", result.Visits, result.Trips, result.Routes, result.Encounters)
-		}
+		logger.Features(result)
 		return err
-	case "prepare":
-		if err := demo.Generate(ctx, store); err != nil {
-			return err
-		}
-		fallthrough
 	case "clean":
 		job := jobs.CleanJob{Input: store, Output: store, Rules: configs.Baseline(), Shards: 8}
 		m, err := job.Run(ctx, demo.JobKey)
 		if err != nil {
 			return err
 		}
-		fmt.Printf("stage=clean raw=%d clean=%d partitions=%d\n", m.RawRows, m.CleanRows, len(m.Partitions))
+		logger.Counts(m)
 		return nil
 	}
 	return fmt.Errorf("unknown replay stage")

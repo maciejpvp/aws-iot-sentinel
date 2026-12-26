@@ -14,13 +14,13 @@ Każdy krok ma osobne pole na wynik lokalny i odbiór w AWS. Możesz rozwijać k
 
 **Pytanie.** Jak wykryć, że system przestał dostarczać świeże wyniki, mimo że żadne zadanie nie zgłosiło błędu?
 
-- Rozszerz [alarmy wejścia](../infra/modules/ingestion/alarms.tf) i [workflow](../infra/modules/workflow/main.tf). Dodaj czas oczekiwania Batch, czas etapów, bilans rekordów, wiek wydania, błędy API i p95 odpowiedzi do jednego widoku CloudWatch.
+- Rozszerz [alarmy wejścia](../infra/modules/observability/alarms.tf) i [workflow](../infra/modules/workflow/main.tf). Dodaj czas oczekiwania Batch, czas etapów, bilans rekordów, wiek wydania, błędy API i p95 odpowiedzi do jednego widoku CloudWatch.
 - Powiąż logi przez `run_id`, `release_id` i `attempt_id`. Ogranicz wymiary metryk do stałych kategorii, np. etapu i wyniku. Pomiń surowe ślady GPS.
 - Dla każdego wskaźnika (SLI) zapisz cel (SLO) i okno pomiaru. Zacznij od wykrycia nieudanego wykonania w 5 minut. Alarm braku publikacji włączaj tylko w oknie oczekiwanego przebiegu. Skieruj alarmy do jednego tematu SNS.
 
 **Koszt i złożoność.** Niski koszt, średnia złożoność. Zacznij od metryk usług. Dodawaj własne tylko wtedy, gdy pomagają podjąć decyzję.
 
-- [ ] **Lokalnie** — sprawdź bilans i korelację logów oraz plan alarmów z atrapami.
+- [x] **Lokalnie** — [bilans, korelacja logów, plany alarmów i pomiar porównawczy](observability.md).
 - [ ] **AWS dev** — odróżnij awarię, timeout i brak zaplanowanego wyniku. Zmierz czas do powiadomienia.
 
 ### 2. Idempotencja, ponowienia i odzyskiwanie wykonania

@@ -10,7 +10,8 @@ Terraform jest jedynym źródłem definicji infrastruktury AWS. Na razie tworzym
 |---|---|---|
 | lake | S3, prefiksy, retencja, szyfrowanie, katalog Glue, workgroup Athena | Lokalizacje i nazwy tabel, event_date w Clean, blokada publicznego dostępu, odrębne wyniki zapytań i truth |
 | compute | Obraz ECR po digest, środowisko i kolejka Batch Fargate, definicja zadania, logi, istniejąca podsieć i grupa bezpieczeństwa dostarczona przez operatora lub root dev | Nazwa kolejki i ARN definicji, rozdzielone role wykonawcza i zadania, limity CPU, pamięci i czasu |
-| workflow (faza 5) | Step Functions Standard, role wywołań, integracje Athena i Batch, alarmy | ARN maszyny, powiązania z właściwą kolejką, obsługa błędów i zakończenie bez publikacji po awarii |
+| workflow (faza 5) | Step Functions Standard, role wywołań, integracje Athena i Batch | ARN maszyny, powiązania z właściwą kolejką, obsługa błędów i zakończenie bez publikacji po awarii |
+| observability | Dashboard CloudWatch, alarmy usług, opcjonalny filtr publikacji i wspólny temat SNS | ARN tematu, warianty aplikacji i MQTT, okno UTC i cele alarmów |
 | ingestion (faza 5) | Reguła IoT Core, uprawnienia urządzeń, Firehose, prefiks Raw i miejsce błędów | Temat, separator LF tylko w regule, bufor, brak konwersji, ograniczenie celu do Raw |
 | function | Wspólna definicja Lambdy ARM64, przypisana rola i logi | ARN, integracja, flagi usuwania |
 | api | HTTP API, trasy i uprawnienia z endpoints.json | Domena originu, autoryzacja JWT i unikalne trasy |
@@ -52,6 +53,8 @@ Wdrożenie i testy integracyjne AWS mają osobne polecenie i workflow. Wyłącze
 Dla pełnej aplikacji zatrzymaj klientów MQTT, ręczne starty i ruch API. Zachowaj artefakty i parametry stosu do czasu usunięcia. [Skrypt](../tests/aws/cleanup.sh) wyłącza regułę, zatrzymuje wykonania Standard, zadania i zapytania. Usuwa robocze bazy potwierdzone udanym CREATE DATABASE we własnym workgroup. Jeśli usługa nadal zwraca aktywne wykonanie, ponów kontrolę przed destroy. Poczekaj na opróżnienie bufora Firehose. Terraform usuwa strumień przed S3, odłącza certyfikaty, usuwa polityki i Things. Certyfikaty przekazane z zewnątrz pozostają własnością wystawcy. Po teście wycofaj dedykowane certyfikaty u wystawcy.
 
 Dystrybucja ma retain_on_delete=false. Po odłączeniu originów usuń przez Terraform funkcję SPA, OAC i prywatny bucket razem z obiektami force_destroy. Trasy, integracje i uprawnienia znikają razem z API, Lambdy i logi mają skip_destroy=false. Cognito usuwa klienta, grupy, domenę i pulę z kontami dev. Backend stanu i współdzielone reguły usługowe pozostają poza stosem. Sprawdź listy API także w CloudFront, Cognito, IoT, Lambda, Firehose, CloudWatch i Step Functions. Po opóźnieniu propagacji ponów kontrolę. Samo zniknięcie wpisów ze stanu nie potwierdza sprzątania.
+
+[Monitoring wydania](observability.md) należy do tego samego stosu. Terraform usuwa alarmy przed tematem SNS i filtr metryki przed grupą logów aktywacji. Dashboard usuwa po dokładnej nazwie stosu. Te trzy nowe typy zasobów nie mają flagi `force_destroy`. Po destroy sprawdź `cloudwatch list-dashboards`, `sns list-topics`, alarmy i grupy logów w [kontroli pozostałości](../tests/aws/cleanup.sh). Usunięcie grupy usuwa powiązany filtr. Po wyłączeniu producenta metryki historyczne pozostają do wygaśnięcia w CloudWatch.
 
 **Każdy własny zasób dev ma być usuwalny wraz z zawartością.** Wszędzie, gdzie dany typ zasobu obsługuje `force_destroy`, ustawiamy jawnie `force_destroy = true` od pierwszego wdrożenia. Dla pozostałych typów wybieramy właściwą opcję dostawcy albo jawny krok sprzątania. Dane testowe, artefakty i logi można bezpowrotnie usunąć. Wartości wymuszające usuwanie włączamy wyłącznie dla zasobów należących do dev.
 
