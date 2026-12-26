@@ -11,6 +11,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/glue/types"
 
 	v1 "github.com/maciejpvp/aws-iot-sentinel/contracts/v1"
+	"github.com/maciejpvp/aws-iot-sentinel/internal/jobs"
 )
 
 type GlueAPI interface {
@@ -62,7 +63,7 @@ func (c Catalog) Register(ctx context.Context, m v1.CleanManifest) error {
 			return err
 		}
 		if current.Partition == nil || current.Partition.StorageDescriptor == nil || aws.ToString(current.Partition.StorageDescriptor.Location) != *desc.Location {
-			return fmt.Errorf("partition %s points to another attempt", p.EventDate)
+			return fmt.Errorf("%w: partition %s points to another attempt", jobs.ErrConflict, p.EventDate)
 		}
 	}
 	return nil

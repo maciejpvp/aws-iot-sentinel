@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -17,6 +18,7 @@ import (
 	v1 "github.com/maciejpvp/aws-iot-sentinel/contracts/v1"
 	"github.com/maciejpvp/aws-iot-sentinel/internal/adapters"
 	"github.com/maciejpvp/aws-iot-sentinel/internal/dashboard"
+	"github.com/maciejpvp/aws-iot-sentinel/internal/jobs"
 	"github.com/maciejpvp/aws-iot-sentinel/internal/population"
 )
 
@@ -95,4 +97,21 @@ func TestGateway(t *testing.T) {
 	check(403)
 	jwt.Claims["token_use"] = "id"
 	check(403)
+}
+
+func TestControlError(t *testing.T) {
+	if controlError(nil) != nil {
+		t.Fatal("successful invocation returned an error")
+	}
+	for cause, want := range map[error]string{
+		jobs.ErrInvalid:     "DataError",
+		jobs.ErrIncomplete:  "DataError",
+		jobs.ErrConflict:    "ConflictError",
+		io.ErrUnexpectedEOF: "StorageError",
+	} {
+		got := controlError(cause)
+		if got == nil || reflect.TypeOf(got).Name() != want {
+			t.Fatal(cause, got)
+		}
+	}
 }

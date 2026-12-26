@@ -260,3 +260,89 @@ func TestCleanRecoveryRejectsInvalidDigest(t *testing.T) {
 		t.Fatal("corrupt retry manifest accepted")
 	}
 }
+
+type lostCommit struct {
+	adapters.Files
+	writes   int
+	attempts int
+}
+
+func (s *lostCommit) Create(ctx context.Context, key string, body io.ReadSeeker) error {
+	s.attempts++
+	if err := s.Files.Create(ctx, key, body); err != nil {
+		return err
+	}
+	s.writes++
+	if strings.HasSuffix(key, "/clean.json") {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func TestResumeClean(t *testing.T) {
+	ctx := t.Context()
+	in := fixture(t)
+	exists := func(_ context.Context, key string) (bool, error) {
+		_, err := in.Root.Stat(key)
+		if errors.Is(err, fs.ErrNotExist) {
+			return false, nil
+		}
+		return err == nil, err
+	}
+	job := jobs.CleanJob{Input: in, Output: failCommit{in}, Rules: configs.Baseline(), Shards: 1}
+	first, err := job.Resume(ctx, duplicateJob, "first", exists)
+	if !errors.Is(err, io.ErrShortWrite) || len(first.Partitions) != 1 {
+		t.Fatal("expected interrupted commit", err)
+	}
+	dst := &lostCommit{Files: in}
+	job.Output = dst
+	saved, err := job.Resume(ctx, duplicateJob, "second", exists)
+	if err != nil || saved.AttemptID != "second" || saved.Partitions[0].Key == first.Partitions[0].Key || dst.attempts != 2 {
+		t.Fatal("failed to reconcile lost response", err)
+	}
+	again, err := job.Resume(ctx, duplicateJob, "third", exists)
+	if err != nil || !reflect.DeepEqual(saved, again) || dst.attempts != 2 {
+		t.Fatal("replayed committed work", err)
+	}
+	job.Rules.Version += "-changed"
+	if _, err := job.Resume(ctx, duplicateJob, "fourth", exists); !errors.Is(err, jobs.ErrInvalid) {
+		t.Fatal("accepted different rules", err)
+	}
+	job.Rules = configs.Baseline()
+	data := read(t, ctx, in, saved.InputManifest)
+	if err := in.Root.WriteFile(saved.InputManifest, append(data, ' '), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := job.Resume(ctx, duplicateJob, "fifth", exists); !errors.Is(err, jobs.ErrInvalid) {
+		t.Fatal("accepted changed input", err)
+	}
+	if err := in.Root.WriteFile(saved.InputManifest, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := in.Root.WriteFile(saved.Partitions[0].Key, []byte("broken"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := job.Resume(ctx, duplicateJob, "sixth", exists); !errors.Is(err, jobs.ErrInvalid) || dst.attempts != 2 {
+		t.Fatal("accepted or overwrote corrupt partition", err)
+	}
+	if _, err := job.Resume(ctx, "control/r01/conflict-job.json", "conflict", exists); !errors.Is(err, jobs.ErrConflict) || dst.attempts != 3 {
+		t.Fatal("expected one quarantine write and no retry", err)
+	}
+}
+
+func TestDirectCatalogRecovery(t *testing.T) {
+	in := fixture(t)
+	dst := &lostCommit{Files: in}
+	job := jobs.CleanJob{Input: in, Output: dst, Rules: configs.Baseline(), Shards: 1}
+	ctx := t.Context()
+	m, err := job.RunForCatalog(ctx, duplicateJob)
+	if err != nil || m.AttemptID != "a01" || dst.attempts != 2 || dst.writes != 2 {
+		t.Fatal("lost response after commit", err)
+	}
+	saved := read(t, ctx, in, m.ManifestKey())
+	again, err := job.RunForCatalog(ctx, duplicateJob)
+	if err != nil || !reflect.DeepEqual(m, again) || dst.attempts != 3 || dst.writes != 2 ||
+		!bytes.Equal(saved, read(t, ctx, in, m.ManifestKey())) {
+		t.Fatal("expected original committed attempt after rejected write", err)
+	}
+}

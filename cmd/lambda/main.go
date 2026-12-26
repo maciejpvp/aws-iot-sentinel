@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -17,6 +18,25 @@ import (
 	"github.com/maciejpvp/aws-iot-sentinel/internal/jobs"
 	"github.com/maciejpvp/aws-iot-sentinel/internal/observability"
 )
+
+// Lambda exposes the concrete error type to Step Functions.
+type DataError struct{ error }
+type ConflictError struct{ error }
+type StorageError struct{ error }
+
+func controlError(err error) error {
+	class, _ := jobs.Classify(err)
+	switch class {
+	case jobs.NoError:
+		return nil
+	case jobs.InvalidData:
+		return DataError{jobs.ErrInvalid}
+	case jobs.Conflict:
+		return ConflictError{jobs.ErrConflict}
+	default:
+		return StorageError{errors.New("storage operation failed")}
+	}
+}
 
 func main() {
 	cfg, err := config.LoadDefaultConfig(context.Background(), config.WithRetryMaxAttempts(3))
@@ -39,7 +59,7 @@ func main() {
 			logger.SetIDs(p.IDs)
 			logger.Finish(err)
 			if err != nil {
-				return jobs.Plan{}, jobs.ErrInvalid
+				return jobs.Plan{}, controlError(err)
 			}
 			return p, nil
 		})
@@ -53,10 +73,7 @@ func main() {
 			logger.SetIDs(in.IDs)
 			logger.SetPublished(changed)
 			logger.Finish(err)
-			if err != nil {
-				return jobs.ErrConflict
-			}
-			return nil
+			return controlError(err)
 		})
 	default:
 		e, ok := v1.Endpoints()[name]

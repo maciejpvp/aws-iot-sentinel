@@ -33,7 +33,7 @@ Każdy krok ma osobne pole na wynik lokalny i odbiór w AWS. Możesz rozwijać k
 
 **Koszt i złożoność.** Minimalny koszt dodatkowych odczytów, średnia złożoność. Ponowienie całego zadania kosztuje więcej i może powielić pracę.
 
-- [ ] **Lokalnie** — zasymuluj utratę odpowiedzi i przerwanie zapisu. Sprawdź jeden efekt publikacji oraz brak ponowień błędu danych.
+- [x] **Lokalnie** — [utrata odpowiedzi, przerwanie zapisu, pojedyncza aktywacja i brak ponowień błędów danych](aws-refactor.md#odzyskiwanie-wykonania).
 - [ ] **AWS dev** — przerwij zadanie i sprawdź wznowienie. Po błędzie Athena potwierdź usunięcie bazy tymczasowej.
 
 ## II. Automatyzacja i kontrola obciążenia

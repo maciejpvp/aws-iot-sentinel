@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/aws/smithy-go"
 
 	v1 "github.com/maciejpvp/aws-iot-sentinel/contracts/v1"
 	"github.com/maciejpvp/aws-iot-sentinel/internal/jobs"
@@ -67,6 +69,10 @@ func (s S3) Activate(ctx context.Context, prefix, expected string) (bool, error)
 	if err != nil {
 		if current, _, e := s.Active(ctx); e == nil && current == next {
 			return false, nil
+		}
+		var api smithy.APIError
+		if errors.As(err, &api) && (api.ErrorCode() == "PreconditionFailed" || api.ErrorCode() == "ConditionalRequestConflict") {
+			return false, jobs.ErrConflict
 		}
 	}
 	return err == nil, err

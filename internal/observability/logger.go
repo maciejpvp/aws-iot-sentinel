@@ -21,11 +21,13 @@ type event struct {
 	jobs.ReleaseIDs
 	*balance
 	*features
-	Stage     string `json:"stage"`
-	Result    string `json:"result"`
-	Duration  int64  `json:"duration_ms"`
-	Wait      *int64 `json:"batch_wait_ms,omitempty"`
-	Published bool   `json:"published,omitempty"`
+	CleanAttempt string `json:"clean_attempt_id,omitempty"`
+	Stage        string `json:"stage"`
+	Result       string `json:"result"`
+	ErrorCode    string `json:"error_code,omitempty"`
+	Duration     int64  `json:"duration_ms"`
+	Wait         *int64 `json:"batch_wait_ms,omitempty"`
+	Published    bool   `json:"published,omitempty"`
 }
 
 type balance struct {
@@ -64,7 +66,7 @@ func (l *Logger) Batch(getenv func(string) string) error {
 	wait := max(0, l.start.Sub(entered).Milliseconds())
 	l.event.Wait = &wait
 	if sql, err := time.Parse(time.RFC3339Nano, getenv("ANALYTICS_ENTERED")); err == nil && !sql.After(entered) {
-		// The Export state starts when the Analytics map completes.
+		// Export starts after the temporary database has been dropped.
 		analytics := event{Stage: "analytics", ReleaseIDs: l.event.ReleaseIDs}
 		analytics.write(l.out, entered.Sub(sql), nil)
 	}
@@ -72,7 +74,11 @@ func (l *Logger) Batch(getenv func(string) string) error {
 }
 
 func (l *Logger) Counts(m v1.CleanManifest) {
-	l.SetIDs(jobs.Identify(m.CleanRequest))
+	if l.event.Attempt == "" {
+		l.SetIDs(jobs.Identify(m.CleanRequest))
+	} else if l.event.Attempt != m.AttemptID {
+		l.event.CleanAttempt = m.AttemptID
+	}
 	l.event.balance = &balance{m.RawRows, m.CleanRows, m.Duplicates, m.LowAccuracy}
 }
 
@@ -89,6 +95,7 @@ func (e event) write(w io.Writer, duration time.Duration, err error) {
 	e.Result = "success"
 	if err != nil {
 		e.Result = "failed"
+		_, e.ErrorCode = jobs.Classify(err)
 		e.Published = false
 	}
 	_ = json.NewEncoder(w).Encode(e)

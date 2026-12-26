@@ -40,3 +40,12 @@ func TestUnload(t *testing.T) {
 		}
 	}
 }
+
+func TestExistsRequiresExactKey(t *testing.T) {
+	s := S3{Bucket: "lake", Client: s3.New(s3.Options{Region: "us-east-1", HTTPClient: unloadParts{}, Credentials: aws.AnonymousCredentials{}})}
+	for key, want := range map[string]bool{"work/x/sql/hourly/a": true, "work/x/sql/hourly": false} {
+		if got, err := s.Exists(t.Context(), key); err != nil || got != want {
+			t.Fatal(key, got, err)
+		}
+	}
+}

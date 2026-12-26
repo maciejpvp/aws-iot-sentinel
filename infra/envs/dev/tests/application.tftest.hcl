@@ -50,12 +50,64 @@ run "workflow" {
       alltrue([for task in values(local.batch_states) : !can(task.Retry) && task.TimeoutSeconds == 960]) &&
       local.states.Analytics.ItemProcessor.States.Athena.TimeoutSeconds == 180 &&
       local.states.Analytics.MaxConcurrency == 1 &&
-      local.states.Analytics.Next == "Export" &&
+      local.states.Analytics.Next == "DropDatabase" &&
+      local.states.DropDatabase.Next == "Export" &&
       local.states.Export.Next == "Publish" &&
-      local.states.Export.Catch[0].Next == "Failed" &&
+      local.states.Export.Catch[0].Next == "BatchFailure" &&
       local.states.Publish.Default == "Done"
     )
     error_message = "Only promote a completed export. Historical runs must be able to skip promotion."
+  }
+  assert {
+    condition = (
+      local.states.Features.Next == "CreateDatabase" &&
+      local.states.CreateDatabase.Catch[0].Next == "Failed" &&
+      local.states.CreateDatabase.Next == "Analytics" &&
+      local.states.Analytics.Catch[0].Next == "CleanupFailedSQL" &&
+      local.states.CleanupFailedSQL.Parameters == local.states.DropDatabase.Parameters &&
+      local.states.CleanupFailedSQL.Next == "Failed" &&
+      local.states.CleanupFailedSQL.Catch[0].Next == "Failed" &&
+      alltrue([for task in values(local.athena) : task.Retry[0].JitterStrategy == "FULL" && task.Retry[0].MaxAttempts == 3 && endswith(task.Parameters["ClientRequestToken.$"], ".Token")])
+    )
+    error_message = "Only clean up after successful CREATE. Failed SQL must never reach Export."
+  }
+  assert {
+    condition = (
+      strcontains(local.states.Clean.Parameters.ContainerOverrides["Command.$"], "'-resume'") &&
+      alltrue([for task in [local.states.Prepare, local.states.Activate] :
+        task.Retry[0].MaxAttempts == 3 && task.Retry[0].JitterStrategy == "FULL" &&
+        alltrue([for code in task.Retry[0].ErrorEquals : startswith(code, "Lambda.")]) &&
+        task.Catch[0].Next == "InvalidData" && task.Catch[1].Next == "Conflict"
+      ]) &&
+      local.states.InvalidData == { Type = "Fail", Error = "DataError" } &&
+      local.states.Conflict == { Type = "Fail", Error = "ConflictError" } &&
+      local.states.BatchFailure.Choices[0].Next == "InvalidData" &&
+      strcontains(local.states.BatchFailure.Choices[0].Condition, "20") &&
+      local.states.BatchFailure.Choices[1].Next == "Conflict" &&
+      strcontains(local.states.BatchFailure.Choices[1].Condition, "21") &&
+      local.states.BatchFailure.Default == "Failed"
+    )
+    error_message = "Never retry data errors or conflicts."
+  }
+}
+
+run "workflow_standard" {
+  command = plan
+  module { source = "../../modules/workflow" }
+  variables {
+    name       = "iot-dev-test"
+    account    = "123456789012"
+    region     = "eu-west-1"
+    bucket     = "iot-dev-test-data"
+    results    = "iot-dev-test-results"
+    database   = "iot_dev_test"
+    queue      = "test"
+    definition = "arn:aws:batch:eu-west-1:123456789012:job-definition/test:1"
+    archive    = "tests/site/index.html"
+  }
+  assert {
+    condition     = alltrue([for task in values(local.batch_states) : !can(task.Retry) && task.Catch[0].Next == "BatchFailure"])
+    error_message = "An ambiguous SubmitJob must not start another worker."
   }
 }
 

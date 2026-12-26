@@ -2,7 +2,7 @@ package main
 
 import (
 	"context"
-	"errors"
+	"crypto/rand"
 	"flag"
 	"fmt"
 	"os"
@@ -18,6 +18,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 
 	"github.com/maciejpvp/aws-iot-sentinel/configs"
+	v1 "github.com/maciejpvp/aws-iot-sentinel/contracts/v1"
 	"github.com/maciejpvp/aws-iot-sentinel/internal/adapters"
 	"github.com/maciejpvp/aws-iot-sentinel/internal/dashboard"
 	"github.com/maciejpvp/aws-iot-sentinel/internal/jobs"
@@ -27,15 +28,16 @@ import (
 
 func main() {
 	if err := run(); err != nil {
-		code := "IO_ERROR"
-		for _, kind := range []error{jobs.ErrInvalid, jobs.ErrConflict, jobs.ErrIncomplete, context.Canceled, context.DeadlineExceeded} {
-			if errors.Is(err, kind) {
-				code = kind.Error()
-				break
-			}
-		}
+		class, code := jobs.Classify(err)
 		fmt.Fprintln(os.Stderr, "worker failed:", code)
-		os.Exit(1)
+		switch class {
+		case jobs.InvalidData:
+			os.Exit(20)
+		case jobs.Conflict:
+			os.Exit(21)
+		default:
+			os.Exit(1)
+		}
 	}
 }
 
@@ -49,6 +51,7 @@ func run() (err error) {
 	bucket := flag.String("bucket", "", "S3 bucket for input and output")
 	database := flag.String("database", "", "Glue database for committed Clean partitions")
 	table := flag.String("table", "", "Glue table for committed Clean partitions")
+	resume := flag.Bool("resume", false, "reuse verified Clean or write a fresh workflow attempt")
 	registerOnly := flag.Bool("register-only", false, "retry registration of the committed attempt")
 	shards := flag.Int("shards", 4, "internal shards per UTC date")
 	timeout := flag.Duration("timeout", 30*time.Minute, "job timeout")
@@ -66,7 +69,8 @@ func run() (err error) {
 		return jobs.ErrInvalid
 	}
 	catalogEnabled := *database != "" && *table != ""
-	if (*database == "") != (*table == "") || (catalogEnabled && *bucket == "") || (*registerOnly && !catalogEnabled) {
+	if (*database == "") != (*table == "") || (catalogEnabled && *bucket == "") ||
+		((*registerOnly || *resume) && !catalogEnabled) || (*registerOnly && *resume) {
 		return jobs.ErrInvalid
 	}
 	if *jobKey == "" || *timeout <= 0 || flag.NArg() != 0 || (*input == "") == (*bucket == "") || (*bucket != "" && *output != "") {
@@ -74,16 +78,17 @@ func run() (err error) {
 		return jobs.ErrInvalid
 	}
 	logger := observability.Start(os.Stdout, *stage)
+	defer func() { logger.Finish(err) }()
 	if err := logger.Batch(os.Getenv); err != nil {
 		return jobs.ErrInvalid
 	}
-	defer func() { logger.Finish(err) }()
 	base, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	ctx, cancel := context.WithTimeout(base, *timeout)
 	defer cancel()
 	job := jobs.CleanJob{Rules: configs.Baseline(), Shards: *shards}
 	var catalog adapters.Catalog
+	var store adapters.S3
 	if *bucket != "" {
 		cfg, err := config.LoadDefaultConfig(ctx, config.WithRetryMaxAttempts(3))
 		if err != nil {
@@ -100,7 +105,7 @@ func run() (err error) {
 			}
 			catalog = adapters.Catalog{Client: g, Bucket: *bucket, Database: *database, Table: *table}
 		}
-		store := adapters.S3{Client: client, Bucket: *bucket}
+		store = adapters.S3{Client: client, Bucket: *bucket}
 		job.Input, job.Output = store, store
 		if *stage == "export" {
 			if !regexp.MustCompile("^work/[0-9a-f]{32}$").MatchString(*prefix) {
@@ -151,16 +156,16 @@ func run() (err error) {
 		logger.Features(report)
 		return err
 	}
-	execute := job.Run
-	if *registerOnly {
-		execute = job.Committed
-	}
-	m, err := execute(ctx, *jobKey)
-	if err != nil && catalogEnabled && !*registerOnly {
-		// A previous attempt may have committed before Glue registration failed.
-		if saved, e := job.Committed(ctx, *jobKey); e == nil {
-			m, err = saved, nil
-		}
+	var m v1.CleanManifest
+	switch {
+	case *resume:
+		m, err = job.Resume(ctx, *jobKey, rand.Text(), store.Exists)
+	case *registerOnly:
+		m, err = job.Committed(ctx, *jobKey)
+	case catalogEnabled:
+		m, err = job.RunForCatalog(ctx, *jobKey)
+	default:
+		m, err = job.Run(ctx, *jobKey)
 	}
 	if err == nil {
 		logger.Counts(m)

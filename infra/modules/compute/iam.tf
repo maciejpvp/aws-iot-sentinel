@@ -87,7 +87,7 @@ resource "aws_iam_role_policy" "analytics" {
       Effect    = "Allow"
       Action    = "s3:ListBucket"
       Resource  = local.data
-      Condition = { StringLike = { "s3:prefix" = "work/*/sql/*" } }
+      Condition = { StringLike = { "s3:prefix" = ["work/*/sql/*", "control/*/*/clean.json"] } }
     },
   ] })
 }

@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
@@ -10,6 +11,43 @@ import (
 	sql "github.com/maciejpvp/aws-iot-sentinel/analytics/sql"
 	v1 "github.com/maciejpvp/aws-iot-sentinel/contracts/v1"
 )
+
+var (
+	ErrInvalid    = errors.New("INVALID")
+	ErrIncomplete = errors.New("INCOMPLETE")
+	ErrConflict   = errors.New("CONFLICT")
+)
+
+type ErrorClass uint8
+
+const (
+	NoError ErrorClass = iota
+	InvalidData
+	Conflict
+	Interrupted
+	OtherFailure
+)
+
+// Classify returns the job error class and a safe diagnostic code.
+// An unknown cause does not imply that retrying the operation is safe.
+func Classify(err error) (ErrorClass, string) {
+	switch {
+	case err == nil:
+		return NoError, ""
+	case errors.Is(err, ErrInvalid):
+		return InvalidData, ErrInvalid.Error()
+	case errors.Is(err, ErrIncomplete):
+		return InvalidData, ErrIncomplete.Error()
+	case errors.Is(err, ErrConflict):
+		return Conflict, ErrConflict.Error()
+	case errors.Is(err, context.Canceled):
+		return Interrupted, context.Canceled.Error()
+	case errors.Is(err, context.DeadlineExceeded):
+		return Interrupted, context.DeadlineExceeded.Error()
+	default:
+		return OtherFailure, "IO_ERROR"
+	}
+}
 
 type ReleaseIDs struct {
 	Run     string `json:"run_id"`
@@ -21,11 +59,12 @@ func Identify(r v1.CleanRequest) ReleaseIDs {
 	return ReleaseIDs{r.RunID, r.ReleaseID, r.AttemptID}
 }
 
-type Statement struct{ Database, Query string }
+type Statement struct{ Database, Query, Token string }
 type Plan struct {
 	v1.WorkflowInput
 	IDs                          ReleaseIDs
 	Clean, Date, Prefix, Release string
+	Create, Drop                 Statement
 	SQL                          []Statement
 }
 
@@ -48,8 +87,8 @@ func PlanRelease(ctx context.Context, src Source, input v1.WorkflowInput, bucket
 	p = Plan{IDs: Identify(r), WorkflowInput: input, Clean: r.ManifestKey(), Date: end.AddDate(0, 0, -1).Format(time.DateOnly), Prefix: "work/" + id}
 	p.Release = p.Prefix + "/published/" + r.RunID + "/" + r.ReleaseID + "/"
 	schema := db + "_" + id
-	p.SQL = append(p.SQL, Statement{db, "CREATE DATABASE " + schema})
-	add := func(q string) { p.SQL = append(p.SQL, Statement{schema, q}) }
+	p.Create = Statement{db, "CREATE DATABASE " + schema, id + "-create"}
+	add := func(q string) { p.SQL = append(p.SQL, Statement{schema, q, fmt.Sprintf("%s-%d", id, len(p.SQL))}) }
 	columns, err := v1.Columns()
 	if err != nil {
 		return p, err
@@ -82,6 +121,6 @@ func PlanRelease(ctx context.Context, src Source, input v1.WorkflowInput, bucket
 		}
 		add(fmt.Sprintf("UNLOAD (SELECT * FROM %s) TO '%ssql/%s/' WITH (format='JSON')", name, base, name))
 	}
-	p.SQL = append(p.SQL, Statement{db, "DROP DATABASE " + schema + " CASCADE"})
+	p.Drop = Statement{db, "DROP DATABASE " + schema + " CASCADE", id + "-drop"}
 	return p, nil
 }

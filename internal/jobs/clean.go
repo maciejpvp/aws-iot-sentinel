@@ -20,12 +20,6 @@ import (
 	"github.com/maciejpvp/aws-iot-sentinel/internal/telemetry"
 )
 
-var (
-	ErrInvalid    = errors.New("INVALID")
-	ErrIncomplete = errors.New("INCOMPLETE")
-	ErrConflict   = errors.New("CONFLICT")
-)
-
 type Source interface {
 	Open(context.Context, string) (io.ReadCloser, error)
 }
@@ -114,13 +108,70 @@ func (j CleanJob) Committed(ctx context.Context, jobKey string) (v1.CleanManifes
 	if err != nil {
 		return want, err
 	}
+	return j.committed(ctx, want, false)
+}
+
+// RunForCatalog keeps direct Batch submissions bound to the requested attempt.
+func (j CleanJob) RunForCatalog(ctx context.Context, jobKey string) (v1.CleanManifest, error) {
+	want, input, err := j.prepare(ctx, jobKey)
+	if err != nil {
+		return want, err
+	}
+	result, err := j.run(ctx, want, input, false)
+	if class, _ := Classify(err); class != OtherFailure {
+		return result, err
+	}
+	// A previous attempt may have committed before Glue registration failed.
+	if saved, check := j.committed(ctx, want, false); check == nil {
+		return saved, nil
+	}
+	return result, err
+}
+
+// Resume runs in a shared store. Only the physical attempt may differ on replay.
+func (j CleanJob) Resume(ctx context.Context, jobKey, attempt string, exists func(context.Context, string) (bool, error)) (v1.CleanManifest, error) {
+	want, input, err := j.prepare(ctx, jobKey)
+	if err != nil {
+		return want, err
+	}
+	found, err := exists(ctx, want.ManifestKey())
+	if err != nil {
+		return want, err
+	}
+	if found {
+		if _, err := Registry(ctx, j.Input, input); err != nil {
+			return want, err
+		}
+		return j.committed(ctx, want, true)
+	}
+	want.AttemptID = attempt
+	if want.ValidateRequest() != nil {
+		return want, ErrInvalid
+	}
+	return j.run(ctx, want, input, true)
+}
+
+func (j CleanJob) committed(ctx context.Context, want v1.CleanManifest, resume bool) (v1.CleanManifest, error) {
 	data, err := readControl(ctx, j.Input, want.ManifestKey())
 	if err != nil {
 		return want, err
 	}
 	var got v1.CleanManifest
-	if err := json.Unmarshal(data, &got, json.RejectUnknownMembers(true)); err != nil || got.CleanRequest != want.CleanRequest || got.InputSHA256 != want.InputSHA256 || got.ValidatePartitions() != nil {
+	if err := json.Unmarshal(data, &got, json.RejectUnknownMembers(true)); err != nil || got.ValidateRequest() != nil {
 		return want, ErrInvalid
+	}
+	if resume {
+		want.AttemptID = got.AttemptID
+	}
+	if got.CleanRequest != want.CleanRequest || got.InputSHA256 != want.InputSHA256 || got.ValidatePartitions() != nil {
+		return want, ErrInvalid
+	}
+	if resume {
+		for _, part := range got.Partitions {
+			if err := ScanClean(ctx, j.Input, part, func(v1.CleanPosition) error { return nil }); err != nil {
+				return want, err
+			}
+		}
 	}
 	return got, nil
 }
@@ -132,6 +183,10 @@ func (j CleanJob) Run(ctx context.Context, jobKey string) (v1.CleanManifest, err
 	if err != nil {
 		return result, err
 	}
+	return j.run(ctx, result, m, false)
+}
+
+func (j CleanJob) run(ctx context.Context, result v1.CleanManifest, m v1.InputManifest, resume bool) (v1.CleanManifest, error) {
 	registry, err := Registry(ctx, j.Input, m)
 	if err != nil {
 		return result, err
@@ -196,7 +251,16 @@ func (j CleanJob) Run(ctx context.Context, jobKey string) (v1.CleanManifest, err
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
-	return result, createJSON(ctx, j.Output, result.ManifestKey(), result)
+	err = createJSON(ctx, j.Output, result.ManifestKey(), result)
+	if err != nil && resume {
+		// The conditional write may have succeeded, or another attempt won.
+		if saved, check := j.committed(ctx, result, true); check == nil {
+			return saved, nil
+		} else if errors.Is(check, ErrInvalid) {
+			return result, ErrConflict
+		}
+	}
+	return result, err
 }
 
 func (j CleanJob) ingest(ctx context.Context, s *spool, result *v1.CleanManifest, obj v1.RawObject, index int, start, end int64) error {

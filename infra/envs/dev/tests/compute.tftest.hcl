@@ -9,6 +9,7 @@ run "bounded_temporary_worker" {
   command = plan
   module { source = "../../modules/compute" }
   variables {
+    analytics    = true
     name         = "iot-dev-test"
     account_id   = "123456789012"
     region       = "eu-central-1"
@@ -44,6 +45,7 @@ run "bounded_temporary_worker" {
     condition = (
       aws_batch_compute_environment.dev.compute_resources[0].type == "FARGATE" &&
       aws_batch_compute_environment.dev.compute_resources[0].max_vcpus == 1 &&
+      aws_batch_job_definition.clean.retry_strategy[0].attempts == 1 &&
       aws_batch_job_definition.clean.timeout[0].attempt_duration_seconds == 600 &&
       one(aws_batch_job_queue.dev.compute_environment_order).compute_environment == aws_batch_compute_environment.dev.arn
     )
@@ -60,6 +62,7 @@ run "bounded_temporary_worker" {
   }
   assert {
     condition = (
+      jsondecode(aws_iam_role_policy.analytics[0].policy).Statement[2].Condition.StringLike["s3:prefix"] == ["work/*/sql/*", "control/*/*/clean.json"] &&
       !strcontains(aws_iam_role_policy.execution.policy, "s3:") &&
       !strcontains(aws_iam_role_policy.task.policy, "truth") &&
       !strcontains(aws_iam_role_policy.task.policy, "results") &&

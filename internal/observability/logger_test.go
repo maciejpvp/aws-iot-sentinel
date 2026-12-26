@@ -33,6 +33,8 @@ func TestReleaseLogs(t *testing.T) {
 
 	var logs bytes.Buffer
 	clean := Start(&logs, "clean")
+	clean.SetIDs(jobs.Identify(m.CleanRequest))
+	m.AttemptID = "physical"
 	clean.Counts(m)
 	clean.Finish(nil)
 	export := Start(&logs, "export")
@@ -57,7 +59,7 @@ func TestReleaseLogs(t *testing.T) {
 		}
 		switch stage {
 		case "clean":
-			if e["raw"] != 4.0 || e["clean"] != 3.0 || e["duplicates"] != 1.0 || e["result"] != "success" {
+			if e["clean_attempt_id"] != "physical" || e["raw"] != 4.0 || e["clean"] != 3.0 || e["duplicates"] != 1.0 || e["result"] != "success" {
 				t.Fatal("balance")
 			}
 		case "analytics":
@@ -65,7 +67,7 @@ func TestReleaseLogs(t *testing.T) {
 				t.Fatal("analytics duration")
 			}
 		case "export":
-			if e["batch_wait_ms"] != 2000.0 || e["result"] != "failed" {
+			if e["batch_wait_ms"] != 2000.0 || e["result"] != "failed" || e["error_code"] != "IO_ERROR" {
 				t.Fatal("export wait or failure")
 			}
 		}
