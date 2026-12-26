@@ -58,13 +58,37 @@ Budowa lokalna wymaga `make lambda` i `make test-dashboard`. W pierwszej fazie i
 
 Firehose zapisuje nieskompresowany NDJSON pod raw/positions/v1/ingest_date=YYYY-MM-DD/mqtt/. Reguła dodaje LF. Błędy akcji trafiają do errors/iot/, prefiks błędów Firehose to errors/firehose/. Alarmy monitorują Failure, DeliveryToS3.DataFreshness i ExecutionsFailed. Niedostępny bucket wymaga interwencji, prefiks błędów nie zastępuje dostawy. Alarmy nie mają odbiorcy SNS.
 
-Start ręczny z zamkniętym [manifestem Raw](pipeline.md) i deskryptorem Clean. Dla MQTT przygotować manifest source=mqtt z kluczami, SHA-256 i available_ms z LastModified. Bufor dostawy nie wyznacza granicy dnia pomiaru. Zamknięcie listy obiektów jest jawne, bez automatycznego wyzwalania na pojedynczy PUT. Przykład wejścia maszyny dla gotowego testu
+Start ręczny z zamkniętym [manifestem Raw](pipeline.md) i deskryptorem Clean. Dla MQTT można użyć opisanego poniżej trybu `freeze`. Bufor dostawy nie wyznacza granicy dnia pomiaru. Zamknięcie listy obiektów jest jawne, bez automatycznego wyzwalania na pojedynczy PUT. Przykład wejścia maszyny dla gotowego testu
 
 ```json
 {"job":"control/r01/duplicate-job.json","activate":true,"expected":""}
 ```
 
 Pierwszy zapis wymaga braku wskaźnika. Dla kolejnego podaj w expected prefiks odczytany z aktywnego wydania. Starsze odcięcie jest odrzucane. Dla historii użyj activate=false. Nazwa wykonania Standard powinna być stała dla ponowienia tego samego startu. Nowe wykonanie otrzymuje losowy identyfikator work/ i bazę Glue. Wznowienie Clean opisano poniżej. Zmiana wejścia lub reguł wymaga nowego release_id. Nigdy nie zmieniaj deskryptora uruchomionego zadania. W SQL podstawiane są wyłącznie sprawdzone identyfikatory i nazwy zarządzane przez stos. [UNLOAD JSON](https://docs.aws.amazon.com/athena/latest/ug/unload.html) zapisuje części gzip w S3. Aktywacja następuje dopiero po odczycie kontrolnym i materializacji. Usunięcie bazy roboczej nie usuwa plików S3.
+
+### Automatyczny start i zamrożenie wejścia
+
+W dev przy `application=true` i `e2e=false` ustaw `schedule_minutes=60` lub `15`. Domyślne `null` pomija harmonogram i jego rolę. Włącz wejście MQTT przez `device_certificates`. [Scheduler](../infra/modules/workflow/schedule.tf) wywołuje tę samą maszynę do `expires_at`. Przekazuje `activate=true` i [planowy czas wywołania](https://docs.aws.amazon.com/scheduler/latest/UserGuide/managing-schedule-context-attributes.html) w `freeze.cutoff`. Domyślne okno obejmuje lokalną dobę odcięcia w America/New_York i 28 poprzednich dób treningowych.
+
+Ręczna korekta jednej doby bez aktywacji może użyć następującego wejścia v1
+
+```json
+{"freeze":{"cutoff":"2026-03-10T12:00:00Z","from_local_date":"2026-03-08","until_local_date":"2026-03-09"},"activate":false}
+```
+
+- Podaj oba końce okna albo pomiń oba. Początek wchodzi do okna, koniec jest wyłączony. Najpóźniejszy dozwolony koniec to północ po lokalnym dniu odcięcia. W trybie `freeze` pomiń `job` i `expected`. [Prepare](../internal/jobs/freeze.go) zapamiętuje aktualny prefiks do warunkowej aktywacji. Odcięcie dostępności Raw jest niezależne od ograniczeń czasu w analizie historycznej.
+- Prepare przegląda wyłącznie dostawy `ingest_date=*/mqtt/` z LastModified do chwili odcięcia włącznie. Sprawdza czas pomiarów, sortuje obiekty po kluczu i utrwala listę z czasami dostępności oraz SHA-256 w `control/mqtt/frozen/triggers/`. Zapis warunkowy wiąże okno, czas UTC i wartość `activate` z pierwszym wykonaniem Standard, również dla pustego okna. Analiza bez aktywacji nie blokuje publikacji tego samego zestawu. Ponowienie Prepare w tym wykonaniu odczytuje migawkę. Drugie wykonanie tego wyzwolenia kończy się w Skipped.
+- Identyfikator wydania zależy od manifestu, dat i wersji reguł. Puste wejście i zgodność z aktywnym wydaniem pomijają Batch i Athenę. Kolejny start po awarii lub analizie bez aktywacji może ponownie przetworzyć ten sam zestaw. Trwające wykonania różnych wyzwoleń mogą się nakładać. Porównanie z aktywnym wydaniem nie zastępuje kolejki.
+- Zmienione wejście otrzymuje `control/mqtt/frozen/<release_id>/input.json` i `job.json` zgodne z v1. Clean weryfikuje skrót całego obiektu. Dla tej ścieżki zlicza tylko pomiary z okna i zachowuje numery linii z oryginału. Gotowe zadania spoza tej ścieżki nadal odrzucają pomiary poza zakresem. Po późnej dostawie użyj nowego odcięcia. Do wznowienia dokładnie tego samego zestawu po awarii użyj zapisanego `job` zgodnie z procedurą poniżej.
+
+**Eksperyment lokalny.** Hipoteza zakładała, że dłuższy interwał połączy małe dostawy w mniej analiz. Uruchom `go test -count=1 -v -run 'TestFreeze|TestScheduleIntervals' ./internal/jobs`. [Test](../internal/jobs/freeze_test.go) symuluje dostawy w minutach 5, 17, 18 i 55 oraz natychmiastową aktywację. Czas oczekiwania mierzymy od dostępności obiektu do najbliższego wyzwolenia.
+
+| Interwał | Wyzwolenia | Analizy | Średnie oczekiwanie |
+|---|---:|---:|---:|
+| 15 min | 4 | 3 | 10 min |
+| 60 min | 1 | 1 | 36 min 15 s |
+
+Dla małego dev wybierz 60 minut, jeśli wystarcza odświeżanie godzinowe. Wariant 15 minut warto sprawdzić przy ostrzejszym celu świeżości po pomiarze czasu kolejki i kosztu analiz w AWS. Nowe wyzwolenie odczytuje ponownie obiekty dostępne w oknie. Przed przekroczeniem limitu 45 s Prepare lub 16 MiB migawki potrzebny będzie indeks obiektów.
 
 ### Odzyskiwanie wykonania
 
@@ -73,7 +97,7 @@ Pierwszy zapis wymaga braku wskaźnika. Dla kolejnego podaj w expected prefiks o
 1. Po niejednoznacznym wyniku SubmitJob sprawdź historię Step Functions i zadania w kolejce stosu. Porównaj polecenie i RELEASE_IDS w DescribeJobs. Poczekaj na zakończenie działającego zadania. Przy nieznanym stanie wstrzymaj start. Workflow nie ponawia SubmitJob. Po potwierdzonym przerwaniu uruchom nowe wykonanie z tym samym wejściem. Jeśli mogło dojść do aktywacji, najpierw porównaj published/active.json z Release poprzedniego planu. Zgodny wskaźnik oznacza sukces.
 2. Clean z flagą `-resume` sprawdza dokładny klucz clean.json. Dla zatwierdzonego wyniku porównuje deskryptor poza identyfikatorem próby fizycznej, wersję reguł, skrót zamrożonego manifestu Raw, rejestr urządzeń, bilans oraz partycje przez ScanClean. Zakładamy niezmienność obiektów Raw wskazanych w manifeście. Brak zatwierdzenia oznacza nowy losowy attempt_id w ścieżce Parquet i manifeście. W logach attempt_id pochodzi z deskryptora, a clean_attempt_id wskazuje fizyczny wynik. Równoległe próby rozstrzyga warunkowy zapis clean.json. Zwykłe CLI i ścisły tryb `-register-only` zachowują zasady v1.
 3. [Step Functions](https://docs.aws.amazon.com/step-functions/latest/dg/concepts-error-handling.html) ponawia wybrane błędy usług Lambda i Athena najwyżej trzy razy z opóźnieniami do 3, 6 i 12 sekund oraz pełnym rozrzutem. SDK obsługuje transport S3 i Glue w granicach trzech prób. [Pakiet jobs](../internal/jobs/workflow.go) klasyfikuje błędy zadań. Worker przypisuje klasie kod wyjścia procesu, a handler Lambdy typ błędu. [Moduł workflow](../infra/modules/workflow/states.tf) kieruje oba rodzaje błędów trwałych do stanów Fail zgłaszających DataError i ConflictError. Dla Batch odpowiadają im kody 20 i 21 w Cause. Brak rozpoznanego kodu kończy przebieg jako ReleaseFailed.
-4. Wdrażaj razem Prepare, Activate, obraz i definicję stanów po zakończeniu bieżących wykonań. Wejście v1 pozostaje bez zmian. Wewnętrzny plan wydziela Create i Drop z tablicy SQL. Każda instrukcja ma stały [ClientRequestToken](https://docs.aws.amazon.com/athena/latest/APIReference/API_StartQueryExecution.html) w obrębie próby, np. `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-create`. Dopiero udane CREATE DATABASE pozwala wykonać DROP DATABASE tej próby po sukcesie lub błędzie Map. Błąd SQL zawsze blokuje Export. Po przerwaniu całej maszyny, niepewnym CREATE lub błędzie DROP użyj [procedury sprzątania dev](terraform.md#usuwanie-dev).
+4. Wdrażaj razem Prepare, Activate, obraz i definicję stanów po zakończeniu bieżących wykonań. Dotychczasowe wejście v1 z polem `job` pozostaje zgodne. Wewnętrzny plan wydziela Create i Drop z tablicy SQL. Każda instrukcja ma stały [ClientRequestToken](https://docs.aws.amazon.com/athena/latest/APIReference/API_StartQueryExecution.html) w obrębie próby, np. `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-create`. Dopiero udane CREATE DATABASE pozwala wykonać DROP DATABASE tej próby po sukcesie lub błędzie Map. Błąd SQL zawsze blokuje Export. Po przerwaniu całej maszyny, niepewnym CREATE lub błędzie DROP użyj [procedury sprzątania dev](terraform.md#usuwanie-dev).
 
 ### API i tożsamość
 

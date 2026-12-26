@@ -96,7 +96,7 @@ Dodatkowo przygotuj `mosquitto_pub`, dedykowany aktywny certyfikat IoT w tym sam
 DEV_CONFIRM="e2e-mqtt/$DEV_ACCOUNT_ID/$DEV_REGION/$DEV_STACK_ID" make test-aws-e2e-mqtt
 ```
 
-Ten wariant dodatkowo publikuje jedną wiadomość QoS 1 i sprawdza jej dostarczenie przez IoT Core i Firehose do S3. To osobna próba wejścia. Analityka nadal używa zamrożonego manifestu i nie dodaje wiadomości do dashboardu. Stos usuwa powiązania, pozostawia certyfikat operatora.
+Ten wariant dodatkowo publikuje jedną wiadomość QoS 1 i sprawdza jej dostarczenie przez IoT Core i Firehose do S3. Następnie uruchamia [Prepare z odcięciem](aws-refactor.md#automatyczny-start-i-zamrożenie-wejścia) i sprawdza dla tego samego pomiaru godzinę, jeden telefon i jedną urządzeniominutę w eksporcie Athena `hourly`. Pojedynczy telefon pozostaje poniżej progu publikacji grupy. Przebieg MQTT ma `activate=false`. Dashboard nadal sprawdza osobny zestaw 25 osób. W budżecie i czasie sesji uwzględnij dwa wykonania Standard po maksymalnie 30 minut, łącznie sześć zadań Batch i dwa zestawy zapytań. Harmonogram pozostaje wyłączony podczas tego testu. Stos usuwa powiązania, pozostawia certyfikat operatora.
 
 ### Ryzyko kosztów
 

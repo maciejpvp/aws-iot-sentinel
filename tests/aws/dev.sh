@@ -5,7 +5,7 @@ set -euo pipefail
 umask 077
 export AWS_DEFAULT_OUTPUT=json AWS_PAGER="" AWS_EC2_METADATA_DISABLED=true AWS_IGNORE_CONFIGURED_ENDPOINT_URLS=true
 export AWS_MAX_ATTEMPTS=3 CHECKPOINT_DISABLE=1 TF_IN_AUTOMATION=1
-unset TF_WORKSPACE
+unset TF_WORKSPACE TF_VAR_schedule_minutes
 mode=${1:-}
 case "$mode" in cycle|e2e|e2e-mqtt|cleanup) ;; *) exit 2 ;; esac
 # Never inherit optional services, CLI overrides or test endpoints from another run.

@@ -37,6 +37,7 @@ variables {
 run "integrated" {
   command = plan
   variables {
+    schedule_minutes    = 15
     application         = true
     device_certificates = { p001 = "arn:aws:iot:eu-central-1:123456789012:cert/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }
   }

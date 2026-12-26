@@ -4,7 +4,7 @@ variable "archive" { type = string }
 variable "memory" { type = number }
 variable "timeout" { type = number }
 variable "environment" { type = map(string) }
-variable "permissions" { type = list(object({ Action = list(string), Resource = list(string) })) }
+variable "permissions" { type = list(object({ Action = list(string), Resource = list(string), Condition = optional(map(map(list(string)))) })) }
 
 resource "aws_cloudwatch_log_group" "fn" {
   name                        = "/aws/lambda/${var.name}"
@@ -37,7 +37,7 @@ resource "aws_iam_role_policy" "fn" {
         Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
         Resource = "${aws_cloudwatch_log_group.fn.arn}:*"
       }],
-      [for permission in var.permissions : merge(permission, { Effect = "Allow" })]
+      [for permission in var.permissions : merge({ for k, v in permission : k => v if v != null }, { Effect = "Allow" })]
     )
   })
 }

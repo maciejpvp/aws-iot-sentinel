@@ -39,7 +39,7 @@ mqtt_probe() {
   local endpoint key i
   endpoint=$(aws iot describe-endpoint --endpoint-type iot:Data-ATS | jq -er .endpointAddress)
   [[ $endpoint =~ ^[a-z0-9]+-ats\.iot\.eu-central-1\.amazonaws\.com$ ]]
-  jq -cn --arg id "$stack" '{phone_id:$id,measured_ms:1767600000000,lat_deg:40.75,lon_deg:-73.98,accuracy_m:5}' > "$scratch/probe"
+  jq -cn --arg id "$stack" '{phone_id:$id,measured_ms:((now|floor)*1000),lat_deg:40.75,lon_deg:-73.98,accuracy_m:5}' > "$scratch/probe"
   timeout 20 env -i HOME="$scratch" PATH="$PATH" mosquitto_pub -h "$endpoint" -p 8883 --cafile "$DEV_MQTT_CA" --cert "$DEV_MQTT_CERT" \
     --key "$DEV_MQTT_KEY" -i "$stack" -t "phones/$stack/positions" -q 1 -s < "$scratch/probe"
   for ((i=0;i<42;i++)); do
@@ -50,12 +50,29 @@ mqtt_probe() {
       jq -se --slurpfile probe "$scratch/probe" '. == $probe' "$scratch/delivery" >/dev/null
       [[ $(wc -l < "$scratch/delivery") == 1 ]]
       echo "MQTT delivery verified"
+      mqtt_analysis
       return 0
     fi
     sleep 10
   done
   echo "Firehose delivery timed out" >&2
   return 1
+}
+
+mqtt_analysis() {
+  local execution prefix input
+  input=$(jq -cn '{freeze:{cutoff:(now|todateiso8601)},activate:false}')
+  execution=$(aws stepfunctions start-execution --state-machine-arn "$machine" --name "mqtt-$stack" --input "$input" | jq -er .executionArn)
+  [[ $execution == "arn:aws:states:$region:$account:execution:$name:mqtt-$stack" ]]
+  echo "$execution" > "$report/mqtt-execution"
+  wait_release "$execution"
+  prefix=$(aws stepfunctions describe-execution --execution-arn "$execution" |
+    jq -er '.output|fromjson|capture("^(?<work>work/[a-f0-9]{32})/published/mqtt/[a-f0-9]{64}/$").work')
+  timeout 60 aws s3 cp --recursive --only-show-errors "s3://$data/$prefix/sql/hourly/" "$scratch/hourly/"
+  gzip -dc "$scratch/hourly/"* | jq -se --slurpfile probe "$scratch/probe" '
+    length==1 and .[0].unique_phones==1 and .[0].device_minutes==1 and
+    .[0].observed_phones_in_area==1 and .[0].hour_ms==(($probe[0].measured_ms/3600000|floor)*3600000)' >/dev/null
+  echo "MQTT hourly analysis verified" | tee "$report/mqtt"
 }
 
 wait_release() {

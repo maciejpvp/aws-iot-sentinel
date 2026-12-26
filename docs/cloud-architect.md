@@ -48,8 +48,8 @@ Każdy krok ma osobne pole na wynik lokalny i odbiór w AWS. Możesz rozwijać k
 
 **Koszt i złożoność.** Minimalny koszt sterowania, średnia złożoność. Krótszy interwał może znacząco zwiększyć liczbę płatnych analiz.
 
-- [ ] **Lokalnie** — odtwórz puste okno, duplikat wyzwolenia i dostawę po zamrożeniu manifestu.
-- [ ] **AWS dev** — przeprowadź ten sam syntetyczny pomiar od MQTT do wyniku analizy. Obecny [test MQTT](../tests/aws/e2e.sh) osobno sprawdza dostawę i przetwarza przygotowany zestaw.
+- [x] **Lokalnie** — [puste okno, duplikat, późna dostawa i porównanie 15 oraz 60 minut](aws-refactor.md#automatyczny-start-i-zamrożenie-wejścia).
+- [ ] **AWS dev** — uruchom [test MQTT](dev.md#wariant-z-mqtt) od publikacji do wyniku godzinowego Atheny. Osobno potwierdź wywołanie przez Scheduler, pominięcie niezmienionego wejścia i sprzątanie.
 
 ### 4. Kontrola napływu pracy i współbieżności
 

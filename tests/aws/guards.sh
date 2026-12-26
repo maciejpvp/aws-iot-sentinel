@@ -12,6 +12,13 @@ plan='{"resource_changes":[{"mode":"managed","type":"aws_s3_bucket","address":"a
   "force_destroy":true,"tags_all":{"Project":"aws-iot-sentinel","Environment":"dev",
   "StackId":"test","ExpiresAt":"2026-03-03T07:00:00Z"}}}}]}'
 check <<<"$plan"
+schedule=$(jq '.resource_changes[0] |= (.type="aws_scheduler_schedule" | .change.before = {
+  name:"iot-dev-123456789012-eu-west-1-test",group_name:"default",
+  arn:"arn:aws:scheduler:eu-west-1:123456789012:schedule/default/iot-dev-123456789012-eu-west-1-test",
+  target:[{arn:"arn:aws:states:eu-west-1:123456789012:stateMachine:iot-dev-123456789012-eu-west-1-test",
+    role_arn:"arn:aws:iam::123456789012:role/iot-dev-123456789012-eu-west-1-test-scheduler"}]})' <<<"$plan")
+check <<<"$schedule"
+if jq '.resource_changes[0].change.before.target[0].arn="foreign"' <<<"$schedule" | check 2>/dev/null; then exit 1; fi
 fn=$(jq '.resource_changes[0] |= (.type="aws_lambda_function" | .change.before += {function_name:"iot-dev-123456789012-eu-west-1-test-population",skip_destroy:false})' <<<"$plan")
 check <<<"$fn"
 if jq '.resource_changes[0].change.before.skip_destroy=true' <<<"$fn" | check 2>/dev/null; then exit 1; fi
@@ -45,6 +52,7 @@ aws() {
     "batch describe-job-definitions") echo '{"jobDefinitions":[]}' ;;
     "iam list-roles") echo '{"Roles":[]}' ;;
     "lambda list-functions") echo '{"Functions":[]}' ;;
+    "scheduler list-schedules") printf '{"Schedules":[{"Name":"%s","Arn":"schedule"},{"Name":"%s-old","Arn":"other"}]}' "$name" "$name" ;;
     "stepfunctions list-state-machines") echo '{"stateMachines":[]}' ;;
     "firehose list-delivery-streams") echo '{"DeliveryStreamNames":[]}' ;;
     "iot list-topic-rules") echo '{"rules":[]}' ;;
@@ -58,9 +66,32 @@ aws() {
   esac
 }
 remaining > "$scratch/check"
-diff -u <(printf '%s\n' "$name-data" "arn:aws:sns:eu-west-1:123456789012:$name" dashboard) "$scratch/check"
+diff -u <(printf '%s\n' "$name-data" schedule "arn:aws:sns:eu-west-1:123456789012:$name" dashboard) "$scratch/check"
 
 source tests/aws/e2e.sh
+# Check the MQTT result from the same execution without calling AWS.
+(
+  report=$scratch
+  region=eu-central-1 account=123456789012 stack=e2e-demo data=demo machine=test
+  echo '{"measured_ms":1767600000000}' > "$scratch/probe"
+  aws() {
+    case "$1 $2" in
+      "stepfunctions start-execution") echo "{\"executionArn\":\"arn:aws:states:$region:$account:execution:$name:mqtt-$stack\"}" ;;
+      "stepfunctions describe-execution")
+        if [[ $4 == *:mqtt-* && ${5:-} == --query ]]; then echo SUCCEEDED
+        else jq -cn '{output:("work/"+("a"*32)+"/published/mqtt/"+("b"*64)+"/"|tojson)}'; fi ;;
+      *) return 1 ;;
+    esac
+  }
+  timeout() {
+    [[ $7 == "s3://demo/work/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/sql/hourly/" ]] || return 1
+    mkdir "$8"
+    jq -cn --slurpfile probe "$scratch/probe" '{hour_ms:(($probe[0].measured_ms/3600000|floor)*3600000),unique_phones:1,device_minutes:1,observed_phones_in_area:1}' |
+      gzip > "$8/part"
+  }
+  mqtt_analysis >/dev/null
+  [[ -s "$report/mqtt" ]]
+)
 source tests/aws/preflight.sh
 region=eu-central-1
 stack=e2e-demo

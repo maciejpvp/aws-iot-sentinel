@@ -37,7 +37,7 @@ W pierwszym teście podstawiamy zawartość jeziora. Nie podstawiamy wyników ob
 
 | Krok | Usługa | Wynik |
 |---|---|---|
-| 1. Zamrożenie wejścia | S3 i worker Go lub gotowy manifest testu | Lista niezmiennych obiektów Raw, run_id, zakres czasu i wersja schematu |
+| 1. Zamrożenie wejścia | Prepare w Lambdzie i S3 lub gotowy manifest testu | Lista niezmiennych obiektów Raw, run_id, zakres czasu i wersja schematu |
 | 2. Kontrola | Go · AWS Batch | Raport błędów, konfliktów i liczności |
 | 3. Clean | Go · AWS Batch | Parquet ZSTD, event_date według pomiaru UTC, rejestracja partycji w Glue |
 | 4. Rekonstrukcja | Go · AWS Batch | Uporządkowane ślady, miejsca, przejazdy i epizody par |
@@ -46,7 +46,7 @@ W pierwszym teście podstawiamy zawartość jeziora. Nie podstawiamy wyników ob
 | 7. Publikacja | Go · Batch, Lambda i S3 | Batch zapisuje i sprawdza wycinki, manifest i indeksy. Lambda przełącza wskaźnik z warunkiem ETag. |
 | 8. Ewaluacja | Osobna rola oceny | Jakość na kolejnych dniach, opcjonalnie porównanie z etykietami syntetycznymi |
 
-[Integracja z Atheną](https://docs.aws.amazon.com/step-functions/latest/dg/connect-athena.html) i [integracja z AWS Batch](https://docs.aws.amazon.com/step-functions/latest/dg/connect-batch.html) pozwalają czekać na zakończenie zadań. Przekazywać identyfikatory i ścieżki. Ciężkie dane zostają w S3. Start ręczny dla demonstracji, docelowo harmonogram.
+[Integracja z Atheną](https://docs.aws.amazon.com/step-functions/latest/dg/connect-athena.html) i [integracja z AWS Batch](https://docs.aws.amazon.com/step-functions/latest/dg/connect-batch.html) pozwalają czekać na zakończenie zadań. Przekazywać identyfikatory i ścieżki. Ciężkie dane zostają w S3. Ręczny start obsługuje gotowe zadania i korekty MQTT. [Opcjonalny EventBridge Scheduler](aws-refactor.md#automatyczny-start-i-zamrożenie-wejścia) uruchamia Prepare, który pomija dalsze etapy dla duplikatu, pustego okna lub już aktywnego wejścia.
 
 ## Wersje i kompletność
 

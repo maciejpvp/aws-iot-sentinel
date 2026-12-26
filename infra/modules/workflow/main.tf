@@ -32,5 +32,5 @@ resource "aws_sfn_state_machine" "release" {
 }
 
 output "arn" { value = aws_sfn_state_machine.release.arn }
-output "removable" { value = aws_iam_role.workflow.force_detach_policies && alltrue([for f in module.control : f.removable]) }
+output "removable" { value = aws_iam_role.workflow.force_detach_policies && alltrue([for role in aws_iam_role.scheduler : role.force_detach_policies]) && alltrue([for f in module.control : f.removable]) }
 output "log_groups" { value = { for key, fn in module.control : key => fn.log_group } }

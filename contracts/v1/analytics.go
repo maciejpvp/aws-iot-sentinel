@@ -24,10 +24,17 @@ func Columns() (map[string][]Column, error) {
 	return out, nil
 }
 
+type FreezeWindow struct {
+	Cutoff string `json:"cutoff"`
+	From   string `json:"from_local_date,omitempty"`
+	Until  string `json:"until_local_date,omitempty"`
+}
+
 type WorkflowInput struct {
-	Job      string `json:"job"`
-	Activate bool   `json:"activate"`
-	Expected string `json:"expected"`
+	Freeze   *FreezeWindow `json:"freeze,omitempty"`
+	Job      string        `json:"job"`
+	Activate bool          `json:"activate"`
+	Expected string        `json:"expected"`
 }
 type Active struct {
 	Prefix  string `json:"prefix"`

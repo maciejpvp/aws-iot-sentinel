@@ -17,7 +17,17 @@ locals {
   archive           = "${path.root}/../../../bin/lambda.zip"
 }
 
+variable "schedule_minutes" {
+  type    = number
+  default = null
+  validation {
+    condition     = var.schedule_minutes == null || (var.application && !var.e2e && contains([15, 60], coalesce(var.schedule_minutes, 0)))
+    error_message = "Scheduled releases require the application, 15 or 60 minutes and E2E disabled."
+  }
+}
+
 module "workflow" {
+  schedule   = var.schedule_minutes == null ? null : { minutes = var.schedule_minutes, end = var.expires_at }
   count      = local.application_count
   source     = "../../modules/workflow"
   e2e        = var.e2e

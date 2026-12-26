@@ -1,5 +1,8 @@
 mock_provider "aws" {
   override_during = plan
+  mock_resource "aws_sfn_state_machine" {
+    defaults = { arn = "arn:aws:states:eu-west-1:123456789012:stateMachine:iot-dev-test" }
+  }
   mock_resource "aws_iam_role" {
     defaults = { arn = "arn:aws:iam::123456789012:role/test" }
   }
@@ -31,9 +34,12 @@ run "workflow" {
   }
   assert {
     condition = (
-      local.controls.prepare.permissions == [
-        { Action = ["s3:GetObject"], Resource = ["arn:aws:s3:::iot-dev-test-data/control/*"] }
-      ] &&
+      length(aws_scheduler_schedule.release) == 0 && length(aws_iam_role.scheduler) == 0 &&
+      local.states.Prepare.Parameters.Payload["Execution.$"] == "$$.Execution.Id" &&
+      local.states.Prepare.Next == "HasChanges" && local.states.HasChanges.Default == "Clean" &&
+      local.states.HasChanges.Choices[0].Variable == "$.Skip" && local.states.HasChanges.Choices[0].Next == "Skipped" && local.states.Skipped.Type == "Succeed" &&
+      local.controls.prepare.permissions[1] == { Action = ["s3:PutObject"], Resource = ["arn:aws:s3:::iot-dev-test-data/control/mqtt/frozen/*"] } &&
+      local.controls.prepare.permissions[2].Condition.StringLike["s3:prefix"][1] == "raw/positions/v1/ingest_date=" &&
       local.controls.activate.permissions == [
         { Action = ["s3:GetObject"], Resource = ["arn:aws:s3:::iot-dev-test-data/work/*/published/*/manifest.json"] },
         { Action = ["s3:GetObject", "s3:PutObject"], Resource = ["arn:aws:s3:::iot-dev-test-data/published/active.json"] }
@@ -95,6 +101,7 @@ run "workflow_standard" {
   command = plan
   module { source = "../../modules/workflow" }
   variables {
+    schedule   = { minutes = 60, end = "2028-01-01T00:00:00Z" }
     name       = "iot-dev-test"
     account    = "123456789012"
     region     = "eu-west-1"
@@ -104,6 +111,16 @@ run "workflow_standard" {
     queue      = "test"
     definition = "arn:aws:batch:eu-west-1:123456789012:job-definition/test:1"
     archive    = "tests/site/index.html"
+  }
+  assert {
+    condition = (
+      output.removable && aws_scheduler_schedule.release[0].schedule_expression == "rate(60 minutes)" &&
+      aws_scheduler_schedule.release[0].end_date == var.schedule.end &&
+      aws_scheduler_schedule.release[0].target[0].arn == output.arn &&
+      jsondecode(aws_scheduler_schedule.release[0].target[0].input) == { freeze = { cutoff = "<aws.scheduler.scheduled-time>" }, activate = true } &&
+      jsondecode(aws_iam_role_policy.scheduler[0].policy).Statement[0] == { Effect = "Allow", Action = "states:StartExecution", Resource = output.arn }
+    )
+    error_message = "Bound automatic starts to this workflow and dev lifetime."
   }
   assert {
     condition     = alltrue([for task in values(local.batch_states) : !can(task.Retry) && task.Catch[0].Next == "BatchFailure"])

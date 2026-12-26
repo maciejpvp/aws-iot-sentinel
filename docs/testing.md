@@ -15,7 +15,7 @@ Wykonaj `make bootstrap`, następnie `make test` i `make test-infra`. [Workflow 
 | `make replay` | Go i opis wejścia testowego | Uruchomienie Clean, raport i pliki w osobnym katalogu tymczasowym |
 | `make test-emulator` | Go, Docker, curl i dostęp do rejestru przy budowie obrazu | Opcjonalna integracja adaptera S3 przez AWS SDK for Go v2 |
 | `bash tests/aws/guards.sh` | Bash i jq, bez konta AWS | Kontrola planów, sesji tymczasowej, potwierdzenia celu, odtwarzania stanu, sieci, budżetu, limitu oczekiwania i sprzątania po błędzie |
-| `make test-aws-e2e` lub `make test-aws-e2e-mqtt` | [Wydzielony AWS dev i Chromium](dev.md#e2e-z-dashboardem) | Płatny przebieg od S3 po zalogowany dashboard z usuwaniem stosu. Wariant MQTT sprawdza także dostarczenie do S3 |
+| `make test-aws-e2e` lub `make test-aws-e2e-mqtt` | [Wydzielony AWS dev i Chromium](dev.md#e2e-z-dashboardem) | Płatny przebieg od S3 po zalogowany dashboard z usuwaniem stosu. Wariant MQTT sprawdza także dostarczenie do S3 i wynik godzinowy Atheny |
 | `make test-aws` | [Zatwierdzony cel dev](dev.md), AWS CLI v2, Docker, Bash, jq, Go i Terraform | Płatny cykl z porównaniem Clean i Atheny oraz usuwaniem zasobów |
 | `make cleanup-aws` | Ten sam cel, AWS CLI v2, Bash, jq i Terraform | Ponowienie usuwania i kontrola przez API |
 | `make test-local` | Go, Docker z Linux, Bash, jq, curl, shasum | Od syntetycznego Raw przez Parquet i Trino do lokalnego wydania bez AWS |

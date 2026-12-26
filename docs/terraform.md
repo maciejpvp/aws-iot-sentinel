@@ -10,7 +10,7 @@ Terraform jest jedynym źródłem definicji infrastruktury AWS. Na razie tworzym
 |---|---|---|
 | lake | S3, prefiksy, retencja, szyfrowanie, katalog Glue, workgroup Athena | Lokalizacje i nazwy tabel, event_date w Clean, blokada publicznego dostępu, odrębne wyniki zapytań i truth |
 | compute | Obraz ECR po digest, środowisko i kolejka Batch Fargate, definicja zadania, logi, istniejąca podsieć i grupa bezpieczeństwa dostarczona przez operatora lub root dev | Nazwa kolejki i ARN definicji, rozdzielone role wykonawcza i zadania, limity CPU, pamięci i czasu |
-| workflow (faza 5) | Step Functions Standard, role wywołań, integracje Athena i Batch | ARN maszyny, powiązania z właściwą kolejką, obsługa błędów i zakończenie bez publikacji po awarii |
+| workflow (faza 5) | Step Functions Standard, opcjonalny EventBridge Scheduler, role wywołań, integracje Athena i Batch | ARN maszyny, powiązania z właściwą kolejką, obsługa błędów i zakończenie bez publikacji po awarii |
 | observability | Dashboard CloudWatch, alarmy usług, opcjonalny filtr publikacji i wspólny temat SNS | ARN tematu, warianty aplikacji i MQTT, okno UTC i cele alarmów |
 | ingestion (faza 5) | Reguła IoT Core, uprawnienia urządzeń, Firehose, prefiks Raw i miejsce błędów | Temat, separator LF tylko w regule, bufor, brak konwersji, ograniczenie celu do Raw |
 | function | Wspólna definicja Lambdy ARM64, przypisana rola i logi | ARN, integracja, flagi usuwania |
@@ -49,6 +49,8 @@ Terraform jest jedynym źródłem definicji infrastruktury AWS. Na razie tworzym
 Wdrożenie i testy integracyjne AWS mają osobne polecenie i workflow. Wyłączenie odświeżania stanu nie jest gwarancją pracy offline.
 
 ## Usuwanie dev
+
+[Harmonogram](aws-refactor.md#automatyczny-start-i-zamrożenie-wejścia) nie obsługuje `force_destroy`. Skrypt sprawdza ARN, cel i rolę w planie, po czym wyłącza harmonogram przez `scheduler get-schedule` i `update-schedule` przed zatrzymaniem wykonań. Terraform usuwa harmonogram przed rolą z `force_detach_policies=true` i maszyną stanów. Grupa `default` jest współdzielona. Po destroy sprawdź `scheduler list-schedules` oraz role IAM. Samo osiągnięcie `expires_at` kończy planowe wywołania, a zasoby wymagają usunięcia.
 
 Dla pełnej aplikacji zatrzymaj klientów MQTT, ręczne starty i ruch API. Zachowaj artefakty i parametry stosu do czasu usunięcia. [Skrypt](../tests/aws/cleanup.sh) wyłącza regułę, zatrzymuje wykonania Standard, zadania i zapytania. Usuwa robocze bazy potwierdzone udanym CREATE DATABASE we własnym workgroup. Jeśli usługa nadal zwraca aktywne wykonanie, ponów kontrolę przed destroy. Poczekaj na opróżnienie bufora Firehose. Terraform usuwa strumień przed S3, odłącza certyfikaty, usuwa polityki i Things. Certyfikaty przekazane z zewnątrz pozostają własnością wystawcy. Po teście wycofaj dedykowane certyfikaty u wystawcy.
 

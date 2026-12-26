@@ -211,8 +211,9 @@ func (j CleanJob) run(ctx context.Context, result v1.CleanManifest, m v1.InputMa
 	}
 	defer os.RemoveAll(dir)
 	scratch := spool{dir: dir, pending: make(map[fragment][]sample), chunks: make(map[fragment][]string)}
+	window := rawWindow{start.UnixMilli(), end.UnixMilli(), m.Source == "mqtt" && strings.HasPrefix(req.InputManifest, frozen)}
 	for i, obj := range m.Objects {
-		if err := j.ingest(ctx, &scratch, &result, obj, i, start.UnixMilli(), end.UnixMilli()); err != nil {
+		if err := j.ingest(ctx, &scratch, &result, obj, i, window); err != nil {
 			return result, fmt.Errorf("object %d: %w", i, err)
 		}
 	}
@@ -263,10 +264,15 @@ func (j CleanJob) run(ctx context.Context, result v1.CleanManifest, m v1.InputMa
 	return result, err
 }
 
-func (j CleanJob) ingest(ctx context.Context, s *spool, result *v1.CleanManifest, obj v1.RawObject, index int, start, end int64) error {
-	f, err := j.Input.Open(ctx, obj.Key)
+type rawWindow struct {
+	start, end int64
+	clip       bool
+}
+
+func (w rawWindow) scan(ctx context.Context, src Source, obj v1.RawObject, consume func(v1.Position, int) error) (string, error) {
+	f, err := src.Open(ctx, obj.Key)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer f.Close()
 	hash := sha256.New()
@@ -275,23 +281,39 @@ func (j CleanJob) ingest(ctx context.Context, s *spool, result *v1.CleanManifest
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if p.MeasuredMS > obj.AvailableMS || p.MeasuredMS < start || p.MeasuredMS >= end {
+		line++
+		if p.MeasuredMS > obj.AvailableMS {
 			return ErrInvalid
 		}
-		line++
+		if p.MeasuredMS < w.start || p.MeasuredMS >= w.end {
+			if w.clip {
+				return nil
+			}
+			return ErrInvalid
+		}
+		return consume(p, line)
+	})
+	if errors.Is(err, telemetry.ErrInvalid) {
+		return "", fmt.Errorf("%w: %w", ErrInvalid, err)
+	}
+	if err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(hash.Sum(nil)), nil
+}
+
+func (j CleanJob) ingest(ctx context.Context, s *spool, result *v1.CleanManifest, obj v1.RawObject, index int, window rawWindow) error {
+	digest, err := window.scan(ctx, j.Input, obj, func(p v1.Position, line int) error {
 		result.RawRows++
 		return s.add(group(p, j.Shards), sample{
 			Position: p, AvailableMS: obj.AvailableMS,
 			RecordRef: v1.RecordRef{Object: index, Line: line},
 		})
 	})
-	if errors.Is(err, telemetry.ErrInvalid) {
-		return fmt.Errorf("%w: %w", ErrInvalid, err)
-	}
 	if err != nil {
 		return err
 	}
-	if !strings.EqualFold(hex.EncodeToString(hash.Sum(nil)), obj.SHA256) {
+	if !strings.EqualFold(digest, obj.SHA256) {
 		return fmt.Errorf("%w: sha256 mismatch", ErrInvalid)
 	}
 	return nil

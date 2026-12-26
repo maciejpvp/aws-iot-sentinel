@@ -6,7 +6,7 @@ def tagged:
 def bucket:
   .bucket!=$backend and (.bucket==$name+"-data" or .bucket==$name+"-results" or .bucket==$name+"-truth" or .bucket==$name+"-site");
 def function_name:  . as $fn | any(($endpoints[0]|keys)+["activate","prepare"]|.[]; $fn==$name+"-"+.);
-def role: function_name or test("^"+$name+"-(task|execution|workflow|firehose|iot)$");
+def role: function_name or test("^"+$name+"-(task|execution|workflow|scheduler|firehose|iot)$");
 def device: test("^"+$name+"-[A-Za-z0-9_-]{1,64}$");
 def cert: test("^arn:aws:iot:"+$region+":"+$account+":cert/[a-f0-9]{64}$");
 def children($changes;$type): [$changes[] | select(.type==$type) | .change.before | select(tagged and .name==$name) | .id | strings];
@@ -16,6 +16,10 @@ def owned($type;$changes):
   elif $type=="aws_s3_bucket" then tagged and bucket and .force_destroy
   elif (["aws_s3_bucket_public_access_block","aws_s3_bucket_lifecycle_configuration",
          "aws_s3_bucket_server_side_encryption_configuration","aws_s3_bucket_policy"]|index($type)) then bucket
+  elif $type=="aws_scheduler_schedule" then .name==$name and .group_name=="default" and
+    .arn=="arn:aws:scheduler:"+$region+":"+$account+":schedule/default/"+$name and
+    .target[0].arn=="arn:aws:states:"+$region+":"+$account+":stateMachine:"+$name and
+    .target[0].role_arn=="arn:aws:iam::"+$account+":role/"+$name+"-scheduler"
   elif $type=="aws_iam_role_policy" then (.role|role) and (.name=="analytics" or .name=="clean" or .name=="pull-and-log" or .name=="invoke" or .name=="delivery" or .name=="workflow")
   elif $type=="aws_s3_object" then bucket and .bucket==$name+"-site" and .force_destroy
   elif $type=="aws_lambda_permission" then (.function_name|function_name) and .principal=="apigateway.amazonaws.com"

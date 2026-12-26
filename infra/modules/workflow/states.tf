@@ -85,11 +85,19 @@ locals {
       Type           = "Task"
       Resource       = "arn:aws:states:::lambda:invoke"
       TimeoutSeconds = 60
-      Parameters     = { FunctionName = module.control["prepare"].arn, "Payload.$" = "$" }
+      Parameters     = { FunctionName = module.control["prepare"].arn, Payload = { "Input.$" = "$", "Execution.$" = "$$.Execution.Id" } }
       OutputPath     = "$.Payload"
       Retry          = local.lambda_retry
       Catch          = local.control_failure
-      Next           = "Clean"
+      Next           = "HasChanges"
+    }
+    HasChanges = {
+      Type    = "Choice"
+      Choices = [{ Variable = "$.Skip", BooleanEquals = true, Next = "Skipped" }]
+      Default = "Clean"
+    }
+    Skipped = {
+      Type = "Succeed"
     }
     # SubmitJob has no idempotency token. Unknown outcomes require reconciliation.
     BatchFailure = {

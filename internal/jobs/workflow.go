@@ -61,6 +61,7 @@ func Identify(r v1.CleanRequest) ReleaseIDs {
 
 type Statement struct{ Database, Query, Token string }
 type Plan struct {
+	Skip bool
 	v1.WorkflowInput
 	IDs                          ReleaseIDs
 	Clean, Date, Prefix, Release string

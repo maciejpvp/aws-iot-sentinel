@@ -4,6 +4,12 @@ owns() { jq -e --arg type "$1" 'any(.[]; .type==$type)' "$report/resources.json"
 
 drain() {
   local status query job i
+  if owns aws_scheduler_schedule; then
+    aws scheduler get-schedule --group-name default --name "$name" |
+      jq -e --arg arn "arn:aws:states:$region:$account:stateMachine:$name" \
+        'select(.Target.Arn==$arn) | {Name,GroupName,ScheduleExpression,EndDate,FlexibleTimeWindow,Target,State:"DISABLED"}' > "$scratch/disable.json"
+    aws scheduler update-schedule --cli-input-json "file://$scratch/disable.json" >/dev/null
+  fi
   if owns aws_iot_topic_rule; then
     aws iot disable-topic-rule --rule-name "$database"
   fi
@@ -111,6 +117,7 @@ remaining() {
   aws iam list-roles | jq -r --arg n "$name" '.Roles[]|select(.RoleName|startswith($n+"-"))|.Arn'
   aws lambda list-functions | jq -r --arg n "$name-" '.Functions[]|select(.FunctionName|startswith($n))|.FunctionArn'
   aws logs describe-log-groups --log-group-name-prefix "/aws/lambda/$name-" | jq -r '.logGroups[].arn'
+  aws scheduler list-schedules --group-name default --name-prefix "$name" | jq -r --arg n "$name" '.Schedules[]|select(.Name==$n)|.Arn'
   aws stepfunctions list-state-machines | jq -r --arg n "$name" '.stateMachines[]|select(.name==$n)|.stateMachineArn'
   aws apigatewayv2 get-apis | jq -r --arg n "$name" '.Items[]?|select(.Name==$n)|.ApiId'
   aws cognito-idp list-user-pools --max-results 60 | jq -r --arg n "$name" '.UserPools[]?|select(.Name==$n)|.Id'

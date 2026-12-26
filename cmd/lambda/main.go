@@ -51,11 +51,14 @@ func main() {
 	switch name {
 	case "prepare":
 		db := os.Getenv("DATABASE")
-		lambda.Start(func(ctx context.Context, in v1.WorkflowInput) (jobs.Plan, error) {
+		lambda.Start(func(ctx context.Context, in struct {
+			Input     v1.WorkflowInput
+			Execution string
+		}) (jobs.Plan, error) {
 			logger := observability.Start(os.Stdout, "prepare")
 			var id [16]byte
 			rand.Read(id[:])
-			p, err := jobs.PlanRelease(ctx, store, in, store.Bucket, db, fmt.Sprintf("%x", id))
+			p, err := jobs.Prepare(ctx, store, in.Input, in.Execution, store.Bucket, db, fmt.Sprintf("%x", id))
 			logger.SetIDs(p.IDs)
 			logger.Finish(err)
 			if err != nil {

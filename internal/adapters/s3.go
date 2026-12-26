@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"io/fs"
+	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
@@ -51,4 +52,37 @@ func (s S3) Exists(ctx context.Context, key string) (bool, error) {
 		return false, err
 	}
 	return len(page.Contents) > 0 && aws.ToString(page.Contents[0].Key) == key, nil
+}
+
+func (s S3) ActivePrefix(ctx context.Context) (string, error) {
+	found, err := s.Exists(ctx, pointer)
+	if err != nil || !found {
+		return "", err
+	}
+	active, _, err := s.Active(ctx)
+	return active.Prefix, err
+}
+
+func (s S3) MQTT(ctx context.Context) ([]v1.RawObject, error) {
+	const prefix = "raw/positions/v1/ingest_date="
+	pages := s3.NewListObjectsV2Paginator(s.Client, &s3.ListObjectsV2Input{Bucket: &s.Bucket, Prefix: aws.String(prefix)})
+	var objects []v1.RawObject
+	for pages.HasMorePages() {
+		page, err := pages.NextPage(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for _, o := range page.Contents {
+			key := aws.ToString(o.Key)
+			_, tail, _ := strings.Cut(strings.TrimPrefix(key, prefix), "/")
+			if !strings.HasPrefix(tail, "mqtt/") || strings.HasSuffix(key, "/") {
+				continue
+			}
+			if o.LastModified == nil || !v1.ValidObjectKey(key) {
+				return nil, fs.ErrInvalid
+			}
+			objects = append(objects, v1.RawObject{Key: key, AvailableMS: o.LastModified.UnixMilli()})
+		}
+	}
+	return objects, nil
 }
